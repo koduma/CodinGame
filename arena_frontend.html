@@ -1,0 +1,1448 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CodinGame Carbon Arena — 4-Game Referee &amp; Legend AI Battle Studio</title>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap');
+  * { box-sizing: border-box; user-select: none; }
+  body {
+    margin: 0;
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    background: radial-gradient(circle at 50% 0%, #151f32 0%, #090d16 100%);
+    color: #f8fafc;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+  .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+  .glass-card {
+    background: rgba(15, 23, 42, 0.88);
+    border: 1px solid rgba(51, 65, 85, 0.85);
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
+  }
+  .game-tab-active {
+    background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+    color: #090d16;
+    font-weight: 800;
+    box-shadow: 0 4px 14px rgba(245, 158, 11, 0.35);
+  }
+  input[type="range"] { accent-color: #f59e0b; }
+</style>
+</head>
+<body class="flex flex-col min-h-screen">
+
+<!-- Header -->
+<header class="w-full bg-slate-950/95 border-b border-amber-500/25 px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+  <div class="flex items-center gap-2.5">
+    <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-amber-400 to-orange-600 flex items-center justify-center text-slate-950 font-black text-sm shadow">CG</div>
+    <div>
+      <h1 class="text-sm sm:text-base font-extrabold tracking-wide text-amber-300 leading-tight">CODINGAME CARBON ARENA</h1>
+      <p class="text-[11px] text-slate-400 leading-none">Official-Spec 4-Title Referee + Gemini Carbon AI vs <span class="text-sky-300 mono">koduma/CodinGame</span> (<span id="backendStatusText" class="text-emerald-400 mono">In-Browser Studio</span>)</p>
+    </div>
+  </div>
+
+  <!-- 4 Game Selector Tabs -->
+  <nav class="flex flex-wrap items-center gap-1.5 bg-slate-900/90 p-1 rounded-xl border border-slate-800">
+    <button id="tabGame_locm" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition game-tab-active">🃏 Legends of Code &amp; Magic</button>
+    <button id="tabGame_fc2020" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:bg-slate-800 transition">🧪 Fall Challenge 2020</button>
+    <button id="tabGame_smash" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:bg-slate-800 transition">💀 Smash The Code</button>
+    <button id="tabGame_hypersonic" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:bg-slate-800 transition">💣 Hypersonic</button>
+  </nav>
+</header>
+
+<!-- Main Workspace -->
+<main class="flex-1 w-full max-w-[1460px] mx-auto px-3 py-2.5 flex flex-col lg:flex-row gap-3 items-stretch">
+
+  <!-- Left / Center: Visual Replay Viewport & Timeline -->
+  <section class="flex-1 flex flex-col justify-between gap-2.5 min-w-0">
+
+    <!-- Scoreboard & Match Status Banner -->
+    <div class="glass-card rounded-2xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5">
+        <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
+        <div>
+          <div class="text-[10px] uppercase text-slate-400">Player 0 (First / Left)</div>
+          <div id="lblP0Name" class="text-xs sm:text-sm font-extrabold text-amber-300 mono">Gemini Carbon AI</div>
+        </div>
+        <span id="lblP0Metric" class="ml-1 px-2 py-0.5 rounded bg-amber-500/15 border border-amber-400/40 text-xs font-bold text-amber-200 mono">HP 30</span>
+      </div>
+
+      <div class="text-center">
+        <div id="lblMatchHeadline" class="text-xs sm:text-sm font-extrabold text-emerald-300">Battle Ready</div>
+        <div id="lblTurnPhase" class="text-[11px] text-slate-400 mono">Frame 0 / 0</div>
+      </div>
+
+      <div class="flex items-center gap-2.5">
+        <span id="lblP1Metric" class="mr-1 px-2 py-0.5 rounded bg-sky-500/15 border border-sky-400/40 text-xs font-bold text-sky-200 mono">HP 30</span>
+        <div class="text-right">
+          <div class="text-[10px] uppercase text-slate-400">Player 1 (Second / Right)</div>
+          <div id="lblP1Name" class="text-xs sm:text-sm font-extrabold text-sky-300 mono">koduma Bot / Challenger</div>
+        </div>
+        <span class="w-2.5 h-2.5 rounded-full bg-sky-400"></span>
+      </div>
+    </div>
+
+    <!-- Primary Game Canvas Viewport -->
+    <div class="glass-card rounded-2xl p-2 flex-1 flex flex-col items-center justify-center relative min-h-[410px] overflow-hidden">
+      <canvas id="arenaCanvas" class="w-full h-[410px] block rounded-xl"></canvas>
+    </div>
+
+    <!-- Playback Scrubber & Controls -->
+    <div class="glass-card rounded-2xl px-3.5 py-2.5 flex flex-col gap-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5">
+          <button id="btnStepStart" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 transition">⏮</button>
+          <button id="btnStepPrev" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 transition">◀ Prev</button>
+          <button id="btnPlayPause" type="button" class="px-4 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold transition min-w-[82px]">▶ Play</button>
+          <button id="btnStepNext" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 transition">Next ▶</button>
+          <button id="btnStepEnd" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 transition">⏭</button>
+        </div>
+
+        <div class="flex items-center gap-2 text-xs">
+          <span class="text-slate-400 mono">Speed:</span>
+          <button id="btnSpd1" type="button" class="px-2 py-1 rounded bg-amber-500/25 border border-amber-400/50 text-amber-200 mono text-[11px]">1x</button>
+          <button id="btnSpd3" type="button" class="px-2 py-1 rounded bg-slate-800 border border-slate-700 text-slate-300 mono text-[11px]">3x</button>
+          <button id="btnSpd8" type="button" class="px-2 py-1 rounded bg-slate-800 border border-slate-700 text-slate-300 mono text-[11px]">8x</button>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3">
+        <span class="text-[11px] text-slate-400 mono whitespace-nowrap">Timeline</span>
+        <input id="frameSlider" type="range" min="0" max="0" value="0" class="flex-1 h-2 rounded-lg cursor-pointer">
+        <span id="frameCountLabel" class="text-xs font-bold text-amber-300 mono min-w-[78px] text-right">0 / 0</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Right: Match Launcher, Bot Command Config (koduma vs Carbon) & Benchmark Panel -->
+  <aside class="w-full lg:w-[390px] glass-card rounded-2xl p-3.5 flex flex-col justify-between gap-2.5">
+    <div class="flex flex-col gap-2.5">
+      <div class="border-b border-slate-800 pb-2 flex items-center justify-between">
+        <div>
+          <h2 class="text-xs font-extrabold uppercase tracking-wider text-amber-400">Match &amp; Subprocess Controller</h2>
+          <p class="text-[11px] text-slate-400">Direct Battle: Gemini Carbon vs <span class="mono">koduma</span> C++</p>
+        </div>
+        <span id="gameRuleBadge" class="px-2 py-0.5 rounded bg-slate-800 text-[10px] mono text-emerald-300">160 Cards</span>
+      </div>
+
+      <!-- Agent Selection -->
+      <div class="space-y-2 bg-slate-900/90 border border-slate-800 rounded-xl p-2.5">
+        <div>
+          <label for="selAgentP0" class="block text-[10px] uppercase text-amber-300 font-bold mb-1">Player 0 (First Player)</label>
+          <select id="selAgentP0" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100 mono">
+            <option value="BUILTIN:CARBON">BUILTIN:CARBON (Gemini Carbon Legend AI)</option>
+            <option value="KODUMA_AUTO">koduma/CodinGame Bot (Auto-Detected Binary)</option>
+            <option value="BUILTIN:BASELINE">BUILTIN:BASELINE (Fast Heuristic Bot)</option>
+            <option value="CUSTOM">Custom Executable Command...</option>
+          </select>
+          <input id="inpCustomP0" type="text" placeholder="./koduma_bots/koduma_locm" class="hidden mt-1.5 w-full bg-slate-950 border border-amber-500/50 rounded-lg px-2.5 py-1 text-xs text-amber-200 mono">
+        </div>
+
+        <div>
+          <label for="selAgentP1" class="block text-[10px] uppercase text-sky-300 font-bold mb-1">Player 1 (Second Player)</label>
+          <select id="selAgentP1" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100 mono">
+            <option value="KODUMA_AUTO">koduma/CodinGame Bot (Auto-Detected Binary)</option>
+            <option value="BUILTIN:CARBON">BUILTIN:CARBON (Gemini Carbon Legend AI)</option>
+            <option value="BUILTIN:BASELINE" selected>BUILTIN:BASELINE (Fast Heuristic Bot)</option>
+            <option value="CUSTOM">Custom Executable Command...</option>
+          </select>
+          <input id="inpCustomP1" type="text" placeholder="./koduma_bots/koduma_locm" class="hidden mt-1.5 w-full bg-slate-950 border border-sky-500/50 rounded-lg px-2.5 py-1 text-xs text-sky-200 mono">
+        </div>
+
+        <div class="flex items-center gap-2 pt-0.5">
+          <span class="text-[11px] text-slate-400 mono">Seed:</span>
+          <input id="inpSeed" type="number" value="20261130" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-200 mono">
+          <button id="btnRandSeed" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 transition">🎲 Random</button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 pt-1">
+          <button id="btnRunSingleMatch" type="button" class="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs shadow transition">
+            ▶ Battle &amp; Replay
+          </button>
+          <button id="btnRunSeriesBench" type="button" class="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow transition">
+            ⚔️ 10-Game Swap Bench
+          </button>
+        </div>
+      </div>
+
+      <!-- Benchmark Summary Card -->
+      <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-2.5 space-y-1.5">
+        <div class="flex items-center justify-between text-xs">
+          <span class="font-bold text-slate-200">Head-to-Head Series Stats</span>
+          <span id="benchStatusBadge" class="text-[10px] mono text-emerald-400">Ready</span>
+        </div>
+        <div class="grid grid-cols-3 gap-1.5 text-center mono">
+          <div class="bg-slate-950 rounded-lg p-1.5 border border-slate-800">
+            <div class="text-[10px] text-amber-300">P0 Agent Wins</div>
+            <div id="statP0Wins" class="text-sm font-extrabold text-amber-300">0</div>
+          </div>
+          <div class="bg-slate-950 rounded-lg p-1.5 border border-slate-800">
+            <div class="text-[10px] text-sky-300">P1 Agent Wins</div>
+            <div id="statP1Wins" class="text-sm font-extrabold text-sky-300">0</div>
+          </div>
+          <div class="bg-slate-950 rounded-lg p-1.5 border border-slate-800">
+            <div class="text-[10px] text-slate-400">Draws / Avg T</div>
+            <div id="statDrawsTurns" class="text-sm font-extrabold text-slate-200">0 / -</div>
+          </div>
+        </div>
+        <div class="h-2 bg-slate-800 rounded-full overflow-hidden flex">
+          <div id="barWinP0" class="bg-amber-400 h-full transition-all" style="width:50%"></div>
+          <div id="barWinP1" class="bg-sky-400 h-full transition-all" style="width:50%"></div>
+        </div>
+      </div>
+
+      <!-- Gemini Carbon AI Architecture Spec -->
+      <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-2.5 text-[11px] text-slate-300 space-y-1">
+        <div class="font-bold text-amber-300" id="aiArchTitle">Gemini Carbon LOCM Engine</div>
+        <p id="aiArchDesc" class="text-slate-400 leading-relaxed">
+          EMD Mana-Curve + Drawn-Win-Rate Draft Optimizer; Turn-DAG Beam Search (W=85) with Exact Lethal Solver, Ward-Ping Ordering &amp; Opponent Counter-Lethal Minimax.
+        </p>
+      </div>
+    </div>
+
+    <!-- Turn Command & Referee Action Log -->
+    <div class="bg-slate-950 border border-slate-800 rounded-xl p-2.5">
+      <div class="text-[10px] uppercase text-slate-500 font-bold mb-1">Frame Command &amp; Referee Telemetry</div>
+      <div id="frameLogBox" class="h-24 overflow-y-auto text-[11px] mono text-slate-300 space-y-0.5"></div>
+    </div>
+  </aside>
+
+</main>
+
+<script>
+(function() {
+  "use strict";
+
+  const IS_CPP_SERVER = (window.location.protocol === "http:" || window.location.protocol === "https:");
+  const GAME_META = {
+    locm: {
+      badge: "160 Cards • Draft+Battle",
+      kodumaCmd: "./koduma_bots/koduma_locm",
+      archTitle: "Gemini Carbon — LOCM Engine",
+      archDesc: "EMD Mana-Curve + Drawn-Win-Rate Draft Optimizer; Turn-DAG Beam Search (W=85) with Exact Lethal Solver, Ward-Ping Ordering & Opponent Counter-Lethal Minimax."
+    },
+    fc2020: {
+      badge: "36 Potions • 42 Tome Spells",
+      kodumaCmd: "./koduma_bots/koduma_fc2020",
+      archTitle: "Gemini Carbon — Witch's Brew Engine",
+      archDesc: "Zobrist-Hashed Deduplicated Beam Search (W=220) with Non-Greedy BREW Exploration (reads multi-turn high-tier setups) & Opponent-Aware 6th-Potion Finish Horizon."
+    },
+    smash: {
+      badge: "6×12 Grid • 70pt/Skull",
+      kodumaCmd: "./koduma_bots/koduma_smash",
+      archTitle: "Gemini Carbon — Smash The Code Engine",
+      archDesc: "2-Ply Opponent Nuisance Threat Scanner + 6-Turn Multi-Horizon Beam Search + All-30 Virtual Mono-Pair Trigger Latent Chain Evaluator."
+    },
+    hypersonic: {
+      badge: "13×11 Grid • 8-Tick Chain",
+      kodumaCmd: "./koduma_bots/koduma_hypersonic",
+      archTitle: "Gemini Carbon — Hypersonic Engine",
+      archDesc: "Exact 8-Turn Reachability Wave Survival Verifier + Pessimistic Enemy Bomb Trap Leash + Spatial Per-Cell Diversity Beam Search (W=96, D=12)."
+    }
+  };
+
+  const app = {
+    game: "locm",
+    frames: [],
+    curFrame: 0,
+    playing: false,
+    speed: 1,
+    timer: null,
+    detectedKoduma: {},
+    winner: -1,
+    winReason: ""
+  };
+
+  // ============================================================================
+  // Fast In-Browser Simulation Generators (Used in Canvas Preview Mode)
+  // When served by C++ cg_carbon_arena, /api/match & /api/benchmark run real C++!
+  // ============================================================================
+  function mulberry32(a) {
+    return function() {
+      let t = a += 0x6D2B79F5;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // 1. In-Browser Smash The Code Simulator (Exact 6x12 Chain & Skull Physics + Carbon Beam vs Baseline)
+  function simSmashMatchJS(seed, p0Mode, p1Mode) {
+    const rng = mulberry32(seed >>> 0);
+    const queue = [];
+    for (let i = 0; i < 160; i++) {
+      queue.push([1 + Math.floor(rng() * 5), 1 + Math.floor(rng() * 5)]);
+    }
+    function emptyGrid() {
+      const g = [];
+      for (let x = 0; x < 6; x++) g.push([]);
+      return g;
+    }
+    function cloneGrid(g) { return g.map(function(col) { return col.slice(); }); }
+
+    function dropAndPop(grid, ca, cb, col, rot) {
+      if (rot === 0) {
+        if (col > 4 || grid[col].length >= 12 || grid[col + 1].length >= 12) return null;
+        grid[col].push(ca); grid[col + 1].push(cb);
+      } else if (rot === 2) {
+        if (col < 1 || grid[col - 1].length >= 12 || grid[col].length >= 12) return null;
+        grid[col - 1].push(cb); grid[col].push(ca);
+      } else if (rot === 1) {
+        if (grid[col].length + 2 > 12) return null;
+        grid[col].push(ca); grid[col].push(cb);
+      } else {
+        if (grid[col].length + 2 > 12) return null;
+        grid[col].push(cb); grid[col].push(ca);
+      }
+
+      let score = 0, chains = 0;
+      while (true) {
+        const vis = Array.from({ length: 6 }, function() { return new Array(12).fill(false); });
+        const rem = Array.from({ length: 6 }, function() { return new Array(12).fill(false); });
+        let B = 0, GB = 0, colorMask = 0, found = false;
+        for (let x = 0; x < 6; x++) {
+          for (let y = 0; y < grid[x].length; y++) {
+            const c = grid[x][y];
+            if (c >= 1 && c <= 5 && !vis[x][y]) {
+              const q = [[x, y]];
+              vis[x][y] = true;
+              for (let qi = 0; qi < q.length; qi++) {
+                const cx = q[qi][0], cy = q[qi][1];
+                const dirs = [[1,0],[-1,0],[0,1],[0,-1]];
+                for (let d = 0; d < 4; d++) {
+                  const nx = cx + dirs[d][0], ny = cy + dirs[d][1];
+                  if (nx >= 0 && nx < 6 && ny >= 0 && ny < grid[nx].length && !vis[nx][ny] && grid[nx][ny] === c) {
+                    vis[nx][ny] = true;
+                    q.push([nx, ny]);
+                  }
+                }
+              }
+              if (q.length >= 4) {
+                found = true;
+                B += q.length;
+                GB += q.length >= 11 ? 8 : (q.length - 4);
+                colorMask |= (1 << (c - 1));
+                q.forEach(function(pt) {
+                  rem[pt[0]][pt[1]] = true;
+                  [[1,0],[-1,0],[0,1],[0,-1]].forEach(function(dd) {
+                    const nx = pt[0] + dd[0], ny = pt[1] + dd[1];
+                    if (nx >= 0 && nx < 6 && ny >= 0 && ny < grid[nx].length && grid[nx][ny] === 0) rem[nx][ny] = true;
+                  });
+                });
+              }
+            }
+          }
+        }
+        if (!found) break;
+        chains++;
+        const CP = chains === 1 ? 0 : (8 << (chains - 2));
+        let colCnt = 0;
+        for (let b = 0; b < 5; b++) if (colorMask & (1 << b)) colCnt++;
+        const CB = colCnt <= 1 ? 0 : (1 << (colCnt - 1));
+        const mult = Math.max(1, Math.min(999, CP + CB + GB));
+        score += 10 * B * mult;
+        for (let x = 0; x < 6; x++) {
+          grid[x] = grid[x].filter(function(_, idx) { return !rem[x][idx]; });
+        }
+      }
+      return { score: score, chains: chains };
+    }
+
+    function pickSmashMove(grid, qIdx, mode) {
+      const isCarbon = String(mode).indexOf("CARBON") >= 0;
+      let best = { col: 2, rot: 1, val: -1e18 };
+      const p0 = queue[qIdx];
+      for (let col = 0; col < 6; col++) {
+        for (let rot = 0; rot < 4; rot++) {
+          const g1 = cloneGrid(grid);
+          const r1 = dropAndPop(g1, p0[0], p0[1], col, rot);
+          if (!r1) continue;
+          let shape = 0;
+          for (let x = 0; x < 6; x++) {
+            shape -= g1[x].length * 2.2;
+            for (let y = 0; y < g1[x].length; y++) {
+              const c = g1[x][y];
+              if (c >= 1 && y + 1 < g1[x].length && g1[x][y + 1] === c) shape += 16;
+              if (c >= 1 && x + 1 < 6 && y < g1[x + 1].length && g1[x + 1][y] === c) shape += 14;
+            }
+          }
+          if (isCarbon) {
+            // Look 2 steps + virtual trigger check
+            const p1 = queue[qIdx + 1];
+            let best2 = -1e9;
+            for (let c2 = 0; c2 < 6; c2++) {
+              for (let rt2 = 0; rt2 < 2; rt2++) {
+                const g2 = cloneGrid(g1);
+                const r2 = dropAndPop(g2, p1[0], p1[1], c2, rt2);
+                if (!r2) continue;
+                let trig = 0;
+                for (let tc = 0; tc < 6; tc++) {
+                  if (g2[tc].length > 0 && g2[tc][g2[tc].length - 1] >= 1) {
+                    const colTop = g2[tc][g2[tc].length - 1];
+                    const gt = cloneGrid(g2);
+                    const rt = dropAndPop(gt, colTop, colTop, tc, 1);
+                    if (rt && rt.score > trig) trig = rt.score;
+                  }
+                }
+                const sc2 = (r2.score >= 420 ? r2.score * 1.1 : -20) + trig * 0.45;
+                if (sc2 > best2) best2 = sc2;
+              }
+            }
+            shape += (best2 > -1e8 ? best2 : 0) + (r1.score >= 420 ? r1.score * 1.35 : (r1.score > 0 ? -35 : 0));
+          } else {
+            shape += r1.score * 0.8;
+          }
+          if (shape > best.val) best = { col: col, rot: rot, val: shape };
+        }
+      }
+      return best;
+    }
+
+    const grids = [emptyGrid(), emptyGrid()];
+    const scores = [0, 0], nuis = [0, 0], chains = [0, 0];
+    const frames = [];
+    let winner = 2, reason = "Max Turns";
+
+    function snap(turn, c0, c1) {
+      function toTopRows(g) {
+        const rows = [];
+        for (let r = 0; r < 12; r++) {
+          let s = "";
+          const y = 11 - r;
+          for (let x = 0; x < 6; x++) s += (y < g[x].length ? String(g[x][y]) : ".");
+          rows.push(s);
+        }
+        return rows;
+      }
+      frames.push({
+        turn: turn,
+        scores: scores.slice(),
+        nuis: [Number(nuis[0].toFixed(1)), Number(nuis[1].toFixed(1))],
+        chains: chains.slice(),
+        next: queue.slice(turn, turn + 8),
+        grid0: toTopRows(grids[0]),
+        grid1: toTopRows(grids[1]),
+        cmd0: c0,
+        cmd1: c1
+      });
+    }
+
+    snap(0, "READY", "READY");
+    for (let t = 0; t < 90; t++) {
+      const m0 = pickSmashMove(grids[0], t, p0Mode);
+      const m1 = pickSmashMove(grids[1], t, p1Mode);
+      const res0 = dropAndPop(grids[0], queue[t][0], queue[t][1], m0.col, m0.rot);
+      const res1 = dropAndPop(grids[1], queue[t][0], queue[t][1], m1.col, m1.rot);
+      if (!res0 || !res1) {
+        if (res0 && !res1) { winner = 0; reason = "P1 Topped Out"; }
+        else if (!res0 && res1) { winner = 1; reason = "P0 Topped Out"; }
+        else { winner = scores[0] >= scores[1] ? 0 : 1; reason = "Double Top-Out"; }
+        snap(t + 1, res0 ? (m0.col + " " + m0.rot) : "TOP-OUT", res1 ? (m1.col + " " + m1.rot) : "TOP-OUT");
+        return { frames: frames, winner: winner, winReason: reason };
+      }
+      scores[0] += res0.score; scores[1] += res1.score;
+      chains[0] = res0.chains; chains[1] = res1.chains;
+      nuis[0] += res0.score / 70.0; nuis[1] += res1.score / 70.0;
+      for (let p = 0; p < 2; p++) {
+        if (nuis[p] >= 6.0) {
+          const rows = Math.floor(nuis[p] / 6.0);
+          nuis[p] -= rows * 6.0;
+          for (let r = 0; r < rows; r++) {
+            for (let x = 0; x < 6; x++) if (grids[1 - p][x].length < 12) grids[1 - p][x].push(0);
+          }
+        }
+      }
+      snap(t + 1, "Col " + m0.col + " Rot " + m0.rot + (res0.chains ? " (" + res0.chains + "x)" : ""),
+                  "Col " + m1.col + " Rot " + m1.rot + (res1.chains ? " (" + res1.chains + "x)" : ""));
+    }
+    winner = scores[0] > scores[1] ? 0 : (scores[1] > scores[0] ? 1 : 2);
+    reason = "Score Lead (" + scores[0] + " vs " + scores[1] + ")";
+    return { frames: frames, winner: winner, winReason: reason };
+  }
+
+  // 2. In-Browser Fall Challenge 2020 Simulator
+  function simFc2020MatchJS(seed, p0Mode, p1Mode) {
+    const rng = mulberry32(seed >>> 0);
+    const POTIONS = [
+      {d:[-2,-2,0,0],p:6},{d:[-3,-2,0,0],p:7},{d:[0,-4,0,0],p:8},{d:[-2,0,-2,0],p:8},
+      {d:[-2,-3,0,0],p:8},{d:[-3,0,-2,0],p:9},{d:[0,-2,-2,0],p:10},{d:[-2,0,0,-2],p:10},
+      {d:[0,0,-4,0],p:12},{d:[0,-2,0,-2],p:12},{d:[0,0,-2,-2],p:14},{d:[0,0,0,-4],p:16},
+      {d:[0,0,-3,-2],p:17},{d:[0,0,-2,-3],p:18},{d:[0,0,0,-5],p:20},{d:[-1,-1,-1,-1],p:12},
+      {d:[-3,-1,-1,-1],p:14},{d:[-1,-3,-1,-1],p:16},{d:[-1,-1,-3,-1],p:18},{d:[-1,-1,-1,-3],p:20}
+    ];
+    const TOME = [
+      {d:[-3,0,0,1],r:1},{d:[3,-1,0,0],r:1},{d:[1,1,0,0],r:0},{d:[0,0,1,0],r:0},
+      {d:[3,0,0,0],r:0},{d:[2,1,0,0],r:0},{d:[4,0,0,0],r:0},{d:[0,0,0,1],r:0},
+      {d:[0,2,0,0],r:0},{d:[1,0,1,0],r:0},{d:[-2,0,1,0],r:1},{d:[-1,-1,0,1],r:1},
+      {d:[0,2,-1,0],r:1},{d:[2,-2,0,1],r:1},{d:[-3,1,1,0],r:1},{d:[0,0,-2,2],r:1}
+    ];
+    const pDeck = POTIONS.map(function(x, i) { return { id: 10 + i, d: x.d.slice(), p: x.p }; }).sort(function() { return rng() - 0.5; });
+    const tDeck = TOME.map(function(x, i) { return { id: 50 + i, d: x.d.slice(), r: x.r, tax: 0 }; }).sort(function() { return rng() - 0.5; });
+    const counter = pDeck.splice(0, 5);
+    const tome = tDeck.splice(0, 6);
+    let b3 = 4, b1 = 4;
+
+    function initPl() {
+      return {
+        inv: [3, 0, 0, 0], score: 0, brewed: 0,
+        spells: [
+          {id:1, d:[2,0,0,0], r:0, a:true}, {id:2, d:[-1,1,0,0], r:0, a:true},
+          {id:3, d:[0,-1,1,0], r:0, a:true}, {id:4, d:[0,0,-1,1], r:0, a:true}
+        ]
+      };
+    }
+    const pls = [initPl(), initPl()];
+    const frames = [];
+
+    function bonusAt(i) {
+      if (i === 0 && b3 > 0) return 3;
+      if (i === 0 && b3 <= 0 && b1 > 0) return 1;
+      if (i === 1 && b3 > 0 && b1 > 0) return 1;
+      return 0;
+    }
+
+    function snap(t, c0, c1) {
+      frames.push({
+        turn: t,
+        counter: counter.map(function(c, idx) { return { id: c.id, d: c.d.slice(), price: c.p + bonusAt(idx), bonus: bonusAt(idx) }; }),
+        tome: tome.map(function(c) { return { id: c.id, d: c.d.slice(), tax: c.tax, r: c.r }; }),
+        p0: { inv: pls[0].inv.slice(), score: pls[0].score, brewed: pls[0].brewed, spells: pls[0].spells.length, active: pls[0].spells.filter(function(s){return s.a;}).length },
+        p1: { inv: pls[1].inv.slice(), score: pls[1].score, brewed: pls[1].brewed, spells: pls[1].spells.length, active: pls[1].spells.filter(function(s){return s.a;}).length },
+        cmd0: c0, cmd1: c1
+      });
+    }
+
+    function chooseWitch(pl, mode, t) {
+      const isCarbon = String(mode).indexOf("CARBON") >= 0;
+      // Check affordable brews
+      let bestBrew = null;
+      counter.forEach(function(c, idx) {
+        if (pl.inv[0]+c.d[0]>=0 && pl.inv[1]+c.d[1]>=0 && pl.inv[2]+c.d[2]>=0 && pl.inv[3]+c.d[3]>=0) {
+          const val = c.p + bonusAt(idx);
+          if (!bestBrew || val > bestBrew.val) bestBrew = { idx: idx, card: c, val: val };
+        }
+      });
+      if (bestBrew && (!isCarbon || bestBrew.val >= 14 || pl.brewed < 5)) {
+        return { kind: "BREW", idx: bestBrew.idx, id: bestBrew.card.id, label: "BREW #" + bestBrew.card.id + " (+" + bestBrew.val + ")" };
+      }
+      if (t < (isCarbon ? 6 : 3) && tome.length > 0 && pl.spells.length < 9) {
+        for (let i = 0; i < Math.min(3, tome.length); i++) {
+          if (pl.inv[0] >= i) return { kind: "LEARN", idx: i, id: tome[i].id, label: "LEARN #" + tome[i].id };
+        }
+      }
+      // Pick spell moving closest to target potion
+      const target = counter[0] || { d: [-2,-2,-2,-2] };
+      let bestSp = null, bestGain = -999;
+      pl.spells.forEach(function(sp) {
+        if (!sp.a) return;
+        const maxK = (isCarbon && sp.r) ? 2 : 1;
+        for (let k = maxK; k >= 1; k--) {
+          const ni = [pl.inv[0]+sp.d[0]*k, pl.inv[1]+sp.d[1]*k, pl.inv[2]+sp.d[2]*k, pl.inv[3]+sp.d[3]*k];
+          if (ni[0]<0 || ni[1]<0 || ni[2]<0 || ni[3]<0 || ni[0]+ni[1]+ni[2]+ni[3] > 10) continue;
+          let g = (sp.d[0] + 2.1*sp.d[1] + 3.2*sp.d[2] + 4.3*sp.d[3]) * k;
+          for (let m = 0; m < 4; m++) if (pl.inv[m] < -target.d[m] && sp.d[m] > 0) g += 3.5;
+          if (g > bestGain) { bestGain = g; bestSp = { sp: sp, k: k }; }
+        }
+      });
+      if (bestSp) return { kind: "CAST", sp: bestSp.sp, k: bestSp.k, label: "CAST #" + bestSp.sp.id + (bestSp.k > 1 ? " x" + bestSp.k : "") };
+      return { kind: "REST", label: "REST" };
+    }
+
+    snap(0, "READY", "READY");
+    for (let t = 0; t < 55; t++) {
+      const a0 = chooseWitch(pls[0], p0Mode, t);
+      const a1 = chooseWitch(pls[1], p1Mode, t);
+      const acts = [a0, a1];
+      const brewedSet = new Set();
+      const learntSet = new Set();
+
+      for (let p = 0; p < 2; p++) {
+        const a = acts[p], pl = pls[p];
+        if (a.kind === "REST") pl.spells.forEach(function(s) { s.a = true; });
+        else if (a.kind === "CAST") {
+          for (let m = 0; m < 4; m++) pl.inv[m] += a.sp.d[m] * a.k;
+          a.sp.a = false;
+        } else if (a.kind === "LEARN") {
+          const tc = tome[a.idx];
+          if (tc && pl.inv[0] >= a.idx) {
+            pl.inv[0] -= a.idx;
+            for (let j = 0; j < a.idx; j++) tome[j].tax++;
+            const sum = pl.inv[0]+pl.inv[1]+pl.inv[2]+pl.inv[3];
+            pl.inv[0] += Math.min(10 - sum, tc.tax);
+            pl.spells.push({ id: tc.id + 100, d: tc.d.slice(), r: tc.r, a: true });
+            learntSet.add(a.idx);
+          }
+        } else if (a.kind === "BREW") {
+          const pc = counter[a.idx];
+          if (pc) {
+            for (let m = 0; m < 4; m++) pl.inv[m] += pc.d[m];
+            pl.score += pc.p + bonusAt(a.idx);
+            pl.brewed++;
+            brewedSet.add(a.idx);
+          }
+        }
+      }
+      Array.from(learntSet).sort(function(x,y){return y-x;}).forEach(function(idx) {
+        tome.splice(idx, 1);
+        if (tDeck.length) tome.push(tDeck.pop());
+      });
+      Array.from(brewedSet).sort(function(x,y){return y-x;}).forEach(function(idx) {
+        if (idx === 0 && b3 > 0) b3--;
+        else if (idx <= 1 && b1 > 0) b1--;
+        counter.splice(idx, 1);
+        if (pDeck.length) counter.push(pDeck.pop());
+      });
+      snap(t + 1, a0.label, a1.label);
+      if (pls[0].brewed >= 6 || pls[1].brewed >= 6 || counter.length === 0) break;
+    }
+    const s0 = pls[0].score + pls[0].inv[1] + pls[0].inv[2] + pls[0].inv[3];
+    const s1 = pls[1].score + pls[1].inv[1] + pls[1].inv[2] + pls[1].inv[3];
+    frames[frames.length - 1].p0.score = s0;
+    frames[frames.length - 1].p1.score = s1;
+    const w = s0 > s1 ? 0 : (s1 > s0 ? 1 : 2);
+    return { frames: frames, winner: w, winReason: "Final Rupees: " + s0 + " vs " + s1 };
+  }
+
+  // 3. In-Browser Hypersonic Simulator (13x11 Bomberman)
+  function simHypersonicMatchJS(seed, p0Mode, p1Mode) {
+    const rng = mulberry32(seed >>> 0);
+    const W = 13, H = 11;
+    const grid = Array.from({ length: H }, function(_, y) {
+      return Array.from({ length: W }, function(__, x) {
+        return (x % 2 === 1 && y % 2 === 1) ? "X" : ".";
+      });
+    });
+    for (let y = 0; y <= 5; y++) {
+      for (let x = 0; x <= 6; x++) {
+        if (grid[y][x] === "X" || (x + y <= 1)) continue;
+        if (rng() < 0.56) {
+          const r = rng();
+          const t = r < 0.5 ? "0" : (r < 0.75 ? "1" : "2");
+          grid[y][x] = grid[y][W - 1 - x] = grid[H - 1 - y][x] = grid[H - 1 - y][W - 1 - x] = t;
+        }
+      }
+    }
+    const pls = [
+      { id: 0, x: 0, y: 0, bombs: 1, range: 3, boxes: 0, alive: true },
+      { id: 1, x: 12, y: 10, bombs: 1, range: 3, boxes: 0, alive: true }
+    ];
+    let bombs = [], items = [];
+    const frames = [];
+
+    function snap(t, blasts, c0, c1) {
+      frames.push({
+        turn: t,
+        grid: grid.map(function(r) { return r.join(""); }),
+        p0: Object.assign({}, pls[0]),
+        p1: Object.assign({}, pls[1]),
+        bombs: bombs.map(function(b) { return Object.assign({}, b); }),
+        items: items.map(function(it) { return Object.assign({}, it); }),
+        blasts: blasts || [],
+        cmd0: c0, cmd1: c1
+      });
+    }
+
+    function pickBomberMove(p, mode) {
+      const isCarbon = String(mode).indexOf("CARBON") >= 0;
+      const dirs = [[0,0],[1,0],[-1,0],[0,1],[0,-1]];
+      // Danger map from bombs soon to explode
+      const danger = Array.from({ length: H }, function() { return new Array(W).fill(99); });
+      bombs.forEach(function(b) {
+        danger[b.y][b.x] = Math.min(danger[b.y][b.x], b.timer);
+        [[1,0],[-1,0],[0,1],[0,-1]].forEach(function(d) {
+          for (let s = 1; s < b.range; s++) {
+            const nx = b.x + d[0]*s, ny = b.y + d[1]*s;
+            if (nx<0||nx>=W||ny<0||ny>=H||grid[ny][nx]==="X") break;
+            danger[ny][nx] = Math.min(danger[ny][nx], b.timer);
+            if (grid[ny][nx] !== ".") break;
+          }
+        });
+      });
+
+      let curHits = 0;
+      [[1,0],[-1,0],[0,1],[0,-1]].forEach(function(d) {
+        for (let s = 1; s < p.range; s++) {
+          const nx = p.x + d[0]*s, ny = p.y + d[1]*s;
+          if (nx<0||nx>=W||ny<0||ny>=H||grid[ny][nx]==="X") break;
+          if (grid[ny][nx] >= "0" && grid[ny][nx] <= "2") { curHits++; break; }
+        }
+      });
+
+      const hasBombHere = bombs.some(function(b) { return b.x === p.x && b.y === p.y; });
+      let best = { bomb: false, x: p.x, y: p.y, val: -1e9 };
+
+      dirs.forEach(function(d) {
+        const nx = p.x + d[0], ny = p.y + d[1];
+        if (nx<0||nx>=W||ny<0||ny>=H) return;
+        if ((d[0]!==0||d[1]!==0) && (grid[ny][nx]!=="." || bombs.some(function(b){return b.x===nx&&b.y===ny;}))) return;
+        if (danger[ny][nx] <= 2) return;
+
+        // Score nearest box/item
+        let minBoxDist = 30;
+        for (let yy = 0; yy < H; yy++) for (let xx = 0; xx < W; xx++) {
+          if (grid[yy][xx] >= "0" && grid[yy][xx] <= "2") {
+            minBoxDist = Math.min(minBoxDist, Math.abs(nx - xx) + Math.abs(ny - yy));
+          }
+        }
+        let v = -minBoxDist * (isCarbon ? 1.8 : 0.9) + (danger[ny][nx] < 99 ? -8 : 0);
+        items.forEach(function(it) { if (it.x === nx && it.y === ny) v += isCarbon ? 18 : 6; });
+
+        const wantDrop = (p.bombs > 0 && !hasBombHere && curHits > 0 && danger[ny][nx] > 3 && (nx !== p.x || ny !== p.y));
+        if (wantDrop) v += curHits * (isCarbon ? 22 : 12);
+        if (v > best.val) best = { bomb: wantDrop, x: nx, y: ny, val: v };
+      });
+      return best;
+    }
+
+    snap(0, [], "READY", "READY");
+    for (let t = 0; t < 85; t++) {
+      bombs.forEach(function(b) { b.timer--; });
+      const exp = bombs.filter(function(b) { return b.timer <= 0; });
+      const blasts = [];
+      const hitBoxes = [];
+      const ret = [0, 0];
+
+      // Chain explosions
+      const q = exp.slice();
+      const seenB = new Set(exp);
+      while (q.length) {
+        const b = q.shift();
+        ret[b.owner]++;
+        blasts.push([b.x, b.y]);
+        [[1,0],[-1,0],[0,1],[0,-1]].forEach(function(d) {
+          for (let s = 1; s < b.range; s++) {
+            const nx = b.x + d[0]*s, ny = b.y + d[1]*s;
+            if (nx<0||nx>=W||ny<0||ny>=H||grid[ny][nx]==="X") break;
+            blasts.push([nx, ny]);
+            if (grid[ny][nx] >= "0" && grid[ny][nx] <= "2") {
+              hitBoxes.push({ x: nx, y: ny, owner: b.owner });
+              break;
+            }
+            const ob = bombs.find(function(x) { return x.x === nx && x.y === ny; });
+            if (ob) { if (!seenB.has(ob)) { seenB.add(ob); q.push(ob); } break; }
+          }
+        });
+      }
+      bombs = bombs.filter(function(b) { return !seenB.has(b); });
+      const uniqBox = new Set();
+      hitBoxes.forEach(function(hb) {
+        const key = hb.x + "," + hb.y + "," + hb.owner;
+        if (!uniqBox.has(key)) { uniqBox.add(key); pls[hb.owner].boxes++; }
+      });
+
+      blasts.forEach(function(bl) {
+        pls.forEach(function(p) { if (p.x === bl[0] && p.y === bl[1]) p.alive = false; });
+        items = items.filter(function(it) { return it.x !== bl[0] || it.y !== bl[1]; });
+      });
+
+      if (!pls[0].alive || !pls[1].alive) {
+        snap(t + 1, blasts, pls[0].alive ? "SURVIVED" : "KO", pls[1].alive ? "SURVIVED" : "KO");
+        break;
+      }
+
+      const m0 = pickBomberMove(pls[0], p0Mode);
+      const m1 = pickBomberMove(pls[1], p1Mode);
+      const moves = [m0, m1];
+      for (let p = 0; p < 2; p++) {
+        if (moves[p].bomb && pls[p].bombs > 0) {
+          bombs.push({ owner: p, x: pls[p].x, y: pls[p].y, timer: 8, range: pls[p].range });
+          pls[p].bombs--;
+        }
+        pls[p].x = moves[p].x; pls[p].y = moves[p].y;
+        items = items.filter(function(it) {
+          if (it.x === pls[p].x && it.y === pls[p].y) {
+            if (it.type === 1) pls[p].range++;
+            else pls[p].bombs++;
+            return false;
+          }
+          return true;
+        });
+        pls[p].bombs += ret[p];
+      }
+      hitBoxes.forEach(function(hb) {
+        const old = grid[hb.y][hb.x];
+        if (old !== ".") {
+          grid[hb.y][hb.x] = ".";
+          if (old === "1" || old === "2") items.push({ x: hb.x, y: hb.y, type: Number(old) });
+        }
+      });
+
+      snap(t + 1, blasts, (m0.bomb ? "BOMB " : "MOVE ") + m0.x + " " + m0.y,
+                          (m1.bomb ? "BOMB " : "MOVE ") + m1.x + " " + m1.y);
+      let remBoxes = 0;
+      for (let yy = 0; yy < H; yy++) for (let xx = 0; xx < W; xx++) if (grid[yy][xx] >= "0" && grid[yy][xx] <= "2") remBoxes++;
+      if (remBoxes === 0 && bombs.length === 0) break;
+    }
+
+    let w = 2, rsn = "Boxes Tie";
+    if (pls[0].alive !== pls[1].alive) { w = pls[0].alive ? 0 : 1; rsn = "Survival Victory"; }
+    else if (pls[0].boxes !== pls[1].boxes) { w = pls[0].boxes > pls[1].boxes ? 0 : 1; rsn = "Boxes (" + pls[0].boxes + " vs " + pls[1].boxes + ")"; }
+    return { frames: frames, winner: w, winReason: rsn };
+  }
+
+  // 4. In-Browser Legends of Code & Magic Simulator
+  function simLocmMatchJS(seed, p0Mode, p1Mode) {
+    const rng = mulberry32(seed >>> 0);
+    const POOL = [
+      {n:"Slimer",c:1,a:2,d:1,ab:"------"}, {n:"Beavrat",c:1,a:2,d:2,ab:"------"},
+      {n:"Venom Hedgehog",c:1,a:1,d:1,ab:"----L-"}, {n:"Rootkin Sapling",c:2,a:2,d:2,ab:"-----W"},
+      {n:"Prairie Protector",c:2,a:3,d:2,ab:"---G--"}, {n:"Blizzard Demon",c:3,a:2,d:2,ab:"-CD---"},
+      {n:"Lilly Hopper",c:3,a:2,d:4,ab:"---G--"}, {n:"Charging Boar",c:3,a:4,d:4,ab:"B-----"},
+      {n:"Elite Bilespitter",c:4,a:3,d:5,ab:"----L-"}, {n:"Possessed Abom",c:4,a:1,d:1,ab:"-C--L-"},
+      {n:"Mutating Rootkin",c:4,a:3,d:6,ab:"---G--"}, {n:"Abyss Nightmare",c:5,a:4,d:4,ab:"-C----"},
+      {n:"Crusher",c:5,a:5,d:4,ab:"B--G--"}, {n:"Giant Squid",c:6,a:7,d:5,ab:"-----W"},
+      {n:"Slithering Night",c:7,a:5,d:5,ab:"B-D--W"}, {n:"Corpse Guzzler",c:8,a:8,d:8,ab:"B--G--"}
+    ];
+    let inst = 1;
+    function buildDeck(mode) {
+      const isCarbon = String(mode).indexOf("CARBON") >= 0;
+      const d = [];
+      for (let t = 0; t < 30; t++) {
+        const opts = [POOL[Math.floor(rng()*POOL.length)], POOL[Math.floor(rng()*POOL.length)], POOL[Math.floor(rng()*POOL.length)]];
+        opts.sort(function(x, y) {
+          const sx = x.a*1.6 + x.d*1.3 + (x.ab.indexOf("W")>=0 && isCarbon ? 3.5 : 0) + (x.ab.indexOf("L")>=0 && isCarbon ? 4.0 : 0) - x.c*1.8;
+          const sy = y.a*1.6 + y.d*1.3 + (y.ab.indexOf("W")>=0 && isCarbon ? 3.5 : 0) + (y.ab.indexOf("L")>=0 && isCarbon ? 4.0 : 0) - y.c*1.8;
+          return sy - sx;
+        });
+        d.push(Object.assign({ id: inst++ }, opts[0]));
+      }
+      return d.sort(function() { return rng() - 0.5; });
+    }
+    const decks = [buildDeck(p0Mode), buildDeck(p1Mode)];
+    const pls = [
+      { hp: 30, mana: 0, maxM: 0, hand: decks[0].splice(0, 4), board: [] },
+      { hp: 30, mana: 0, maxM: 0, hand: decks[1].splice(0, 5), board: [] }
+    ];
+    const frames = [];
+    function snap(turn, active, cmd) {
+      frames.push({
+        turn: turn, active: active, cmd: cmd,
+        p0: { hp: pls[0].hp, mana: pls[0].maxM, hand: pls[0].hand.length, deck: decks[0].length, board: pls[0].board.map(function(c){return Object.assign({},c);}) },
+        p1: { hp: pls[1].hp, mana: pls[1].maxM, hand: pls[1].hand.length, deck: decks[1].length, board: pls[1].board.map(function(c){return Object.assign({},c);}) }
+      });
+    }
+    snap(0, 0, "30-Turn Draft Complete");
+    for (let bt = 1; bt <= 44; bt++) {
+      const p = (bt - 1) % 2;
+      const me = pls[p], op = pls[1 - p];
+      const isCarbon = String(p === 0 ? p0Mode : p1Mode).indexOf("CARBON") >= 0;
+      if (me.maxM < 12) me.maxM++;
+      me.mana = me.maxM;
+      if (decks[p].length > 0 && me.hand.length < 8) me.hand.push(decks[p].pop());
+      me.board.forEach(function(c) { c.ready = true; });
+
+      const logParts = [];
+      me.hand.sort(function(a, b) { return b.c - a.c; });
+      for (let i = 0; i < me.hand.length; ) {
+        if (me.hand[i].c <= me.mana && me.board.length < 6) {
+          const card = me.hand.splice(i, 1)[0];
+          me.mana -= card.c;
+          card.ready = card.ab.indexOf("C") >= 0;
+          card.ward = card.ab.indexOf("W") >= 0;
+          me.board.push(card);
+          logParts.push("SUMMON " + card.n);
+        } else i++;
+      }
+
+      me.board.forEach(function(att) {
+        if (!att.ready || op.hp <= 0) return;
+        att.ready = false;
+        const guards = op.board.filter(function(x) { return x.ab.indexOf("G") >= 0 && x.d > 0; });
+        let target = null;
+        if (guards.length > 0) target = guards[0];
+        else if (isCarbon && op.hp > att.a) {
+          // Value trade with lethal/ward
+          const fav = op.board.find(function(x) { return x.d > 0 && (att.ab.indexOf("L")>=0 || (att.a >= x.d && (att.ward || att.d > x.a))); });
+          if (fav) target = fav;
+        }
+        if (!target) {
+          op.hp -= att.a;
+          if (att.ab.indexOf("D") >= 0) me.hp += att.a;
+          logParts.push(att.n + "->FACE(" + att.a + ")");
+        } else {
+          if (target.ward) target.ward = false;
+          else {
+            if (att.ab.indexOf("D") >= 0) me.hp += att.a;
+            if (att.ab.indexOf("B") >= 0 && att.a > target.d) op.hp -= (att.a - target.d);
+            target.d = (att.ab.indexOf("L") >= 0) ? 0 : (target.d - att.a);
+          }
+          if (att.ward) att.ward = false;
+          else att.d = (target.ab.indexOf("L") >= 0) ? 0 : (att.d - target.a);
+          logParts.push(att.n + "->" + target.n);
+          op.board = op.board.filter(function(x) { return x.d > 0; });
+        }
+      });
+      me.board = me.board.filter(function(x) { return x.d > 0; });
+      snap(bt, p, logParts.length ? logParts.join("; ") : "PASS");
+      if (op.hp <= 0) {
+        return { frames: frames, winner: p, winReason: "Reduced Opponent HP to " + op.hp };
+      }
+    }
+    const w = pls[0].hp >= pls[1].hp ? 0 : 1;
+    return { frames: frames, winner: w, winReason: "HP Lead (" + pls[0].hp + " vs " + pls[1].hp + ")" };
+  }
+
+  function runInBrowserMatch(game, seed, p0Mode, p1Mode) {
+    if (game === "smash") return simSmashMatchJS(seed, p0Mode, p1Mode);
+    if (game === "fc2020") return simFc2020MatchJS(seed, p0Mode, p1Mode);
+    if (game === "hypersonic") return simHypersonicMatchJS(seed, p0Mode, p1Mode);
+    return simLocmMatchJS(seed, p0Mode, p1Mode);
+  }
+
+  // ============================================================================
+  // Visual Renderers for All 4 Games on #arenaCanvas
+  // ============================================================================
+  function drawCurrentFrame() {
+    const canvas = document.getElementById("arenaCanvas");
+    if (!canvas || app.frames.length === 0) return;
+    const rect = canvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    const W = Math.max(320, Math.floor(rect.width));
+    const H = Math.max(360, Math.floor(rect.height));
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    const ctx = canvas.getContext("2d");
+    ctx.scale(dpr, dpr);
+
+    ctx.fillStyle = "#0b1120";
+    ctx.fillRect(0, 0, W, H);
+
+    const fr = app.frames[Math.min(app.curFrame, app.frames.length - 1)];
+    if (app.game === "smash") renderSmashCanvas(ctx, W, H, fr);
+    else if (app.game === "hypersonic") renderHypersonicCanvas(ctx, W, H, fr);
+    else if (app.game === "fc2020") renderFc2020Canvas(ctx, W, H, fr);
+    else renderLocmCanvas(ctx, W, H, fr);
+
+    // Sync Header Metrics & Log
+    document.getElementById("frameSlider").max = Math.max(0, app.frames.length - 1);
+    document.getElementById("frameSlider").value = app.curFrame;
+    document.getElementById("frameCountLabel").textContent = app.curFrame + " / " + (app.frames.length - 1);
+    document.getElementById("lblTurnPhase").textContent = "Frame " + app.curFrame + " of " + (app.frames.length - 1);
+
+    if (app.curFrame === app.frames.length - 1) {
+      const wTxt = app.winner === 0 ? "🏆 Player 0 Wins — " : (app.winner === 1 ? "🏆 Player 1 Wins — " : "🤝 Draw — ");
+      document.getElementById("lblMatchHeadline").textContent = wTxt + app.winReason;
+    } else {
+      document.getElementById("lblMatchHeadline").textContent = "Live Replay • " + app.game.toUpperCase();
+    }
+
+    const logBox = document.getElementById("frameLogBox");
+    logBox.innerHTML = "";
+    const startIdx = Math.max(0, app.curFrame - 6);
+    for (let i = startIdx; i <= app.curFrame; i++) {
+      const f = app.frames[i];
+      const div = document.createElement("div");
+      div.className = (i === app.curFrame) ? "text-amber-300 font-semibold" : "text-slate-400";
+      const msg = f.cmd !== undefined
+        ? ("[" + i + "] P" + f.active + ": " + f.cmd)
+        : ("[" + i + "] P0: " + f.cmd0 + " | P1: " + f.cmd1);
+      div.textContent = msg;
+      logBox.appendChild(div);
+    }
+    logBox.scrollTop = logBox.scrollHeight;
+  }
+
+  function renderSmashCanvas(ctx, W, H, fr) {
+    document.getElementById("lblP0Metric").textContent = "Score " + fr.scores[0].toLocaleString();
+    document.getElementById("lblP1Metric").textContent = "Score " + fr.scores[1].toLocaleString();
+
+    const COLORS = { ".": null, "0": "#64748b", "1": "#ef4444", "2": "#22c55e", "3": "#3b82f6", "4": "#eab308", "5": "#d946ef" };
+    const cell = Math.min(Math.floor((H - 44) / 12), Math.floor((W - 150) / 14));
+    const gw = cell * 6, gh = cell * 12;
+    const y0 = Math.floor((H - gh) / 2);
+    const x0 = Math.floor(W / 2 - gw - 52);
+    const x1 = Math.floor(W / 2 + 52);
+
+    function drawBoard(bx, rows, title, accent, nuis, ch) {
+      ctx.fillStyle = "#111827";
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(bx - 3, y0 - 3, gw + 6, gh + 6);
+      ctx.fillRect(bx - 2, y0 - 2, gw + 4, gh + 4);
+
+      for (let r = 0; r < 12; r++) {
+        for (let c = 0; c < 6; c++) {
+          const px = bx + c * cell, py = y0 + r * cell;
+          ctx.strokeStyle = "rgba(148,163,184,0.08)";
+          ctx.lineWidth = 1;
+          ctx.strokeRect(px, py, cell, cell);
+          const chCode = rows[r][c];
+          if (COLORS[chCode]) {
+            ctx.fillStyle = COLORS[chCode];
+            ctx.beginPath();
+            ctx.arc(px + cell/2, py + cell/2, cell*0.41, 0, Math.PI*2);
+            ctx.fill();
+            if (chCode === "0") {
+              ctx.fillStyle = "#0f172a";
+              ctx.font = "bold 10px Inter";
+              ctx.textAlign = "center";
+              ctx.fillText("💀", px + cell/2, py + cell/2 + 3.5);
+            }
+          }
+        }
+      }
+      ctx.fillStyle = accent;
+      ctx.font = "bold 11px JetBrains Mono";
+      ctx.textAlign = "left";
+      ctx.fillText(title + " • Skulls: " + nuis, bx, y0 - 8);
+      if (ch > 0) {
+        ctx.fillStyle = "#facc15";
+        ctx.fillText(ch + "-CHAIN!", bx + gw - 58, y0 - 8);
+      }
+    }
+
+    drawBoard(x0, fr.grid0, "P0", "#fbbf24", fr.nuis[0], fr.chains[0]);
+    drawBoard(x1, fr.grid1, "P1", "#38bdf8", fr.nuis[1], fr.chains[1]);
+
+    // Center Next 8 Pairs Queue
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "bold 10px JetBrains Mono";
+    ctx.textAlign = "center";
+    ctx.fillText("NEXT 8", W / 2, y0 + 10);
+    (fr.next || []).forEach(function(pair, idx) {
+      const py = y0 + 26 + idx * 34;
+      [pair[0], pair[1]].forEach(function(colId, k) {
+        ctx.fillStyle = COLORS[String(colId)] || "#fff";
+        ctx.beginPath();
+        ctx.arc(W / 2 - 9 + k * 18, py, 7.5, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    });
+  }
+
+  function renderHypersonicCanvas(ctx, W, H, fr) {
+    document.getElementById("lblP0Metric").textContent = "Boxes " + fr.p0.boxes + (fr.p0.alive ? "" : " (KO)");
+    document.getElementById("lblP1Metric").textContent = "Boxes " + fr.p1.boxes + (fr.p1.alive ? "" : " (KO)");
+
+    const cell = Math.min(Math.floor((W - 40) / 13), Math.floor((H - 36) / 11));
+    const bw = cell * 13, bh = cell * 11;
+    const ox = Math.floor((W - bw) / 2), oy = Math.floor((H - bh) / 2);
+
+    for (let y = 0; y < 11; y++) {
+      for (let x = 0; x < 13; x++) {
+        const px = ox + x * cell, py = oy + y * cell;
+        const ch = fr.grid[y][x];
+        ctx.fillStyle = ((x + y) % 2 === 0) ? "#131c2e" : "#162033";
+        ctx.fillRect(px, py, cell, cell);
+        if (ch === "X") {
+          ctx.fillStyle = "#334155";
+          ctx.fillRect(px + 2, py + 2, cell - 4, cell - 4);
+        } else if (ch >= "0" && ch <= "2") {
+          ctx.fillStyle = ch === "0" ? "#92400e" : (ch === "1" ? "#b45309" : "#a16207");
+          ctx.fillRect(px + 3, py + 3, cell - 6, cell - 6);
+          ctx.strokeStyle = "#fbbf24";
+          ctx.lineWidth = 1;
+          ctx.strokeRect(px + 3, py + 3, cell - 6, cell - 6);
+          if (ch !== "0") {
+            ctx.fillStyle = "#fef08a";
+            ctx.font = "bold 10px JetBrains Mono";
+            ctx.textAlign = "center";
+            ctx.fillText(ch === "1" ? "+R" : "+B", px + cell/2, py + cell/2 + 3.5);
+          }
+        }
+      }
+    }
+
+    // Blast overlays
+    (fr.blasts || []).forEach(function(bl) {
+      ctx.fillStyle = "rgba(249, 115, 22, 0.58)";
+      ctx.fillRect(ox + bl[0] * cell + 1, oy + bl[1] * cell + 1, cell - 2, cell - 2);
+    });
+
+    // Floor items
+    (fr.items || []).forEach(function(it) {
+      const px = ox + it.x * cell + cell/2, py = oy + it.y * cell + cell/2;
+      ctx.fillStyle = it.type === 1 ? "#34d399" : "#c084fc";
+      ctx.beginPath();
+      ctx.arc(px, py, cell * 0.28, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#090d16";
+      ctx.font = "bold 9px JetBrains Mono";
+      ctx.textAlign = "center";
+      ctx.fillText(it.type === 1 ? "R" : "B", px, py + 3);
+    });
+
+    // Bombs
+    (fr.bombs || []).forEach(function(b) {
+      const px = ox + b.x * cell + cell/2, py = oy + b.y * cell + cell/2;
+      ctx.fillStyle = b.owner === 0 ? "#f59e0b" : "#38bdf8";
+      ctx.beginPath();
+      ctx.arc(px, py, cell * 0.36, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#090d16";
+      ctx.font = "bold 11px JetBrains Mono";
+      ctx.textAlign = "center";
+      ctx.fillText(String(b.timer), px, py + 4);
+    });
+
+    // Players
+    [fr.p0, fr.p1].forEach(function(pl, idx) {
+      if (!pl.alive) return;
+      const px = ox + pl.x * cell + cell/2, py = oy + pl.y * cell + cell/2;
+      ctx.fillStyle = idx === 0 ? "#fde047" : "#7dd3fc";
+      ctx.strokeStyle = "#090d16";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(px, py, cell * 0.38, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#090d16";
+      ctx.font = "bold 10px Inter";
+      ctx.textAlign = "center";
+      ctx.fillText("P" + idx, px, py + 3.5);
+    });
+  }
+
+  function renderFc2020Canvas(ctx, W, H, fr) {
+    document.getElementById("lblP0Metric").textContent = fr.p0.score + " Rupees (" + fr.p0.brewed + "/6)";
+    document.getElementById("lblP1Metric").textContent = fr.p1.score + " Rupees (" + fr.p1.brewed + "/6)";
+
+    const TIER_COL = ["#06b6d4", "#22c55e", "#f97316", "#eab308"];
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "bold 11px JetBrains Mono";
+    ctx.fillText("CUSTOMER POTION ORDERS (COUNTER)", 20, 24);
+
+    const cardW = Math.floor((W - 64) / 5);
+    (fr.counter || []).forEach(function(c, i) {
+      const x = 20 + i * (cardW + 6), y = 34;
+      ctx.fillStyle = "#172033";
+      ctx.strokeStyle = c.bonus === 3 ? "#facc15" : (c.bonus === 1 ? "#34d399" : "#334155");
+      ctx.lineWidth = 1.8;
+      ctx.fillRect(x, y, cardW, 74);
+      ctx.strokeRect(x, y, cardW, 74);
+
+      ctx.fillStyle = "#fde047";
+      ctx.font = "bold 13px JetBrains Mono";
+      ctx.fillText("💎 " + c.price + (c.bonus > 0 ? " (+" + c.bonus + ")" : ""), x + 8, y + 22);
+
+      let gx = x + 8;
+      for (let t = 0; t < 4; t++) {
+        for (let k = 0; k < -c.d[t]; k++) {
+          ctx.fillStyle = TIER_COL[t];
+          ctx.fillRect(gx, y + 42, 11, 16);
+          gx += 14;
+        }
+      }
+    });
+
+    // Tome Spells
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "bold 11px JetBrains Mono";
+    ctx.fillText("GRIMOIRE TOME SPELLS (TAX IN CYAN)", 20, 134);
+    const tomeW = Math.floor((W - 70) / 6);
+    (fr.tome || []).forEach(function(tc, i) {
+      const x = 20 + i * (tomeW + 6), y = 144;
+      ctx.fillStyle = "#131b2e";
+      ctx.strokeStyle = "#475569";
+      ctx.lineWidth = 1.2;
+      ctx.fillRect(x, y, tomeW, 64);
+      ctx.strokeRect(x, y, tomeW, 64);
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = "bold 10px JetBrains Mono";
+      ctx.fillText("Cost:" + i + " Tax:+" + tc.tax, x + 6, y + 18);
+      ctx.fillStyle = "#38bdf8";
+      ctx.fillText("[" + tc.d.join(",") + "]" + (tc.r ? " ↻" : ""), x + 6, y + 42);
+    });
+
+    // Player Cauldron Panels
+    function drawWitchPanel(x, y, pw, pl, label, col, cmd) {
+      ctx.fillStyle = "#111827";
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2;
+      ctx.fillRect(x, y, pw, 148);
+      ctx.strokeRect(x, y, pw, 148);
+
+      ctx.fillStyle = col;
+      ctx.font = "bold 13px Inter";
+      ctx.fillText(label + " • Brewed " + pl.brewed + "/6", x + 12, y + 24);
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = "bold 12px JetBrains Mono";
+      ctx.fillText("Action: " + cmd, x + 12, y + 48);
+      ctx.fillStyle = "#94a3b8";
+      ctx.fillText("Spells Ready: " + pl.active + " / " + pl.spells, x + 12, y + 70);
+
+      // 10 Inventory Slots
+      let slot = 0;
+      for (let t = 0; t < 4; t++) {
+        for (let k = 0; k < pl.inv[t] && slot < 10; k++) {
+          ctx.fillStyle = TIER_COL[t];
+          ctx.fillRect(x + 12 + slot * 24, y + 92, 19, 28);
+          slot++;
+        }
+      }
+      for (; slot < 10; slot++) {
+        ctx.strokeStyle = "#334155";
+        ctx.strokeRect(x + 12 + slot * 24, y + 92, 19, 28);
+      }
+    }
+    const pw = Math.floor((W - 56) / 2);
+    drawWitchPanel(20, 232, pw, fr.p0, "PLAYER 0 CAULDRON", "#fbbf24", fr.cmd0);
+    drawWitchPanel(36 + pw, 232, pw, fr.p1, "PLAYER 1 CAULDRON", "#38bdf8", fr.cmd1);
+  }
+
+  function renderLocmCanvas(ctx, W, H, fr) {
+    document.getElementById("lblP0Metric").textContent = "HP " + fr.p0.hp + " • Mana " + fr.p0.mana;
+    document.getElementById("lblP1Metric").textContent = "HP " + fr.p1.hp + " • Mana " + fr.p1.mana;
+
+    // Midline divider
+    ctx.strokeStyle = "rgba(250, 204, 21, 0.22)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(20, H / 2);
+    ctx.lineTo(W - 20, H / 2);
+    ctx.stroke();
+
+    function drawSide(pl, yTop, heroY, label, accent) {
+      ctx.fillStyle = "#162033";
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.8;
+      ctx.fillRect(20, heroY, W - 40, 38);
+      ctx.strokeRect(20, heroY, W - 40, 38);
+
+      ctx.fillStyle = accent;
+      ctx.font = "bold 12px JetBrains Mono";
+      ctx.textAlign = "left";
+      ctx.fillText(label + "  ♥ HP: " + pl.hp + "   💎 Mana: " + pl.mana + "   🃏 Hand: " + pl.hand + "   📚 Deck: " + pl.deck, 32, heroY + 23);
+
+      const maxCards = Math.max(1, pl.board.length);
+      const cw = Math.min(118, Math.floor((W - 70) / 6));
+      const startX = Math.floor((W - maxCards * (cw + 8)) / 2);
+
+      pl.board.forEach(function(c, idx) {
+        const cx = startX + idx * (cw + 8);
+        ctx.fillStyle = "#1e293b";
+        ctx.strokeStyle = c.ward ? "#facc15" : (c.ab && c.ab.indexOf("G") >= 0 ? "#94a3b8" : accent);
+        ctx.lineWidth = c.ward ? 2.6 : 1.5;
+        ctx.fillRect(cx, yTop, cw, 114);
+        ctx.strokeRect(cx, yTop, cw, 114);
+
+        ctx.fillStyle = "#f8fafc";
+        ctx.font = "bold 10px Inter";
+        ctx.fillText(String(c.n || ("Card #" + c.cardNumber)), cx + 6, yTop + 18, cw - 12);
+
+        ctx.fillStyle = "#cbd5e1";
+        ctx.font = "bold 11px JetBrains Mono";
+        const abClean = String(c.ab || "").replace(/-/g, "") || "Vanilla";
+        ctx.fillText("[" + abClean + "]", cx + 6, yTop + 46);
+
+        ctx.fillStyle = "#fb923c";
+        ctx.font = "bold 13px JetBrains Mono";
+        ctx.fillText("⚔" + c.a, cx + 8, yTop + 96);
+        ctx.fillStyle = "#4ade80";
+        ctx.fillText("🛡" + c.d, cx + cw - 42, yTop + 96);
+      });
+    }
+
+    drawSide(fr.p1, 58, 12, "P1 OPPONENT", "#38bdf8");
+    drawSide(fr.p0, H / 2 + 18, H - 50, "P0 HERO", "#fbbf24");
+  }
+
+  // ============================================================================
+  // Match Execution & Playback Loop (Seamless C++ Server + In-Browser Modes)
+  // ============================================================================
+  function resolveAgentSpec(selId, inpId) {
+    const sel = document.getElementById(selId).value;
+    if (sel === "CUSTOM") return document.getElementById(inpId).value.trim() || "BUILTIN:BASELINE";
+    if (sel === "KODUMA_AUTO") {
+      return app.detectedKoduma[app.game] || GAME_META[app.game].kodumaCmd;
+    }
+    return sel;
+  }
+
+  function stopPlayback() {
+    app.playing = false;
+    if (app.timer) { clearInterval(app.timer); app.timer = null; }
+    document.getElementById("btnPlayPause").textContent = "▶ Play";
+  }
+
+  function startPlayback() {
+    stopPlayback();
+    if (app.curFrame >= app.frames.length - 1) app.curFrame = 0;
+    app.playing = true;
+    document.getElementById("btnPlayPause").textContent = "⏸ Pause";
+    const interval = app.speed === 8 ? 45 : (app.speed === 3 ? 120 : 320);
+    app.timer = setInterval(function() {
+      if (app.curFrame < app.frames.length - 1) {
+        app.curFrame++;
+        drawCurrentFrame();
+      } else {
+        stopPlayback();
+      }
+    }, interval);
+  }
+
+  function runSingleBattle() {
+    stopPlayback();
+    const seed = Number(document.getElementById("inpSeed").value) || 42;
+    const p0 = resolveAgentSpec("selAgentP0", "inpCustomP0");
+    const p1 = resolveAgentSpec("selAgentP1", "inpCustomP1");
+    document.getElementById("lblP0Name").textContent = p0;
+    document.getElementById("lblP1Name").textContent = p1;
+    document.getElementById("benchStatusBadge").textContent = "Simulating...";
+
+    if (IS_CPP_SERVER) {
+      fetch("/api/match", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ game: app.game, p0: p0, p1: p1, seed: seed })
+      })
+      .then(function(r) { return r.json(); })
+      .then(function(res) {
+        app.frames = res.frames || [];
+        app.winner = res.winner;
+        app.winReason = res.winReason || "";
+        app.curFrame = 0;
+        document.getElementById("benchStatusBadge").textContent = "C++ Match Ready";
+        drawCurrentFrame();
+        startPlayback();
+      })
+      .catch(function(err) {
+        document.getElementById("benchStatusBadge").textContent = "Error: " + err.message;
+      });
+      return;
+    }
+
+    const res = runInBrowserMatch(app.game, seed, p0, p1);
+    app.frames = res.frames;
+    app.winner = res.winner;
+    app.winReason = res.winReason;
+    app.curFrame = 0;
+    document.getElementById("benchStatusBadge").textContent = "Replay Ready";
+    drawCurrentFrame();
+    startPlayback();
+  }
+
+  function runBenchmarkSeries() {
+    stopPlayback();
+    const baseSeed = Number(document.getElementById("inpSeed").value) || 2026;
+    const p0 = resolveAgentSpec("selAgentP0", "inpCustomP0");
+    const p1 = resolveAgentSpec("selAgentP1", "inpCustomP1");
+    document.getElementById("benchStatusBadge").textContent = "Running 10-game swap...";
+
+    if (IS_CPP_SERVER) {
+      fetch("/api/benchmark", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ game: app.game, p0: p0, p1: p1, seed: baseSeed, games: 10 })
+      })
+      .then(function(r) { return r.json(); })
+      .then(function(res) {
+        updateSeriesUI(res.p0Wins, res.p1Wins, res.draws, res.avgTurns);
+      });
+      return;
+    }
+
+    setTimeout(function() {
+      let w0 = 0, w1 = 0, dr = 0, totT = 0;
+      for (let i = 0; i < 5; i++) {
+        const s = baseSeed + i * 97;
+        const gA = runInBrowserMatch(app.game, s, p0, p1);
+        totT += gA.frames.length;
+        if (gA.winner === 0) w0++; else if (gA.winner === 1) w1++; else dr++;
+
+        const gB = runInBrowserMatch(app.game, s, p1, p0);
+        totT += gB.frames.length;
+        if (gB.winner === 0) w1++; else if (gB.winner === 1) w0++; else dr++;
+      }
+      updateSeriesUI(w0, w1, dr, (totT / 10).toFixed(1));
+    }, 20);
+  }
+
+  function updateSeriesUI(w0, w1, dr, avgT) {
+    document.getElementById("statP0Wins").textContent = String(w0);
+    document.getElementById("statP1Wins").textContent = String(w1);
+    document.getElementById("statDrawsTurns").textContent = dr + " / " + avgT;
+    const total = Math.max(1, w0 + w1);
+    const pct0 = ((w0 / total) * 100).toFixed(1);
+    document.getElementById("barWinP0").style.width = pct0 + "%";
+    document.getElementById("barWinP1").style.width = (100 - Number(pct0)).toFixed(1) + "%";
+    document.getElementById("benchStatusBadge").textContent = "10 Games Complete";
+  }
+
+  function switchGame(g) {
+    app.game = g;
+    ["locm", "fc2020", "smash", "hypersonic"].forEach(function(k) {
+      const btn = document.getElementById("tabGame_" + k);
+      btn.className = (k === g)
+        ? "px-3 py-1.5 rounded-lg text-xs font-semibold transition game-tab-active"
+        : "px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:bg-slate-800 transition";
+    });
+    const meta = GAME_META[g];
+    document.getElementById("gameRuleBadge").textContent = meta.badge;
+    document.getElementById("aiArchTitle").textContent = meta.archTitle;
+    document.getElementById("aiArchDesc").textContent = meta.archDesc;
+    document.getElementById("inpCustomP0").placeholder = meta.kodumaCmd;
+    document.getElementById("inpCustomP1").placeholder = meta.kodumaCmd;
+    runSingleBattle();
+  }
+
+  window.onload = function() {
+    ["locm", "fc2020", "smash", "hypersonic"].forEach(function(g) {
+      document.getElementById("tabGame_" + g).addEventListener("click", function() { switchGame(g); });
+    });
+
+    document.getElementById("selAgentP0").addEventListener("change", function(e) {
+      document.getElementById("inpCustomP0").classList.toggle("hidden", e.target.value !== "CUSTOM");
+    });
+    document.getElementById("selAgentP1").addEventListener("change", function(e) {
+      document.getElementById("inpCustomP1").classList.toggle("hidden", e.target.value !== "CUSTOM");
+    });
+
+    document.getElementById("btnRandSeed").addEventListener("click", function() {
+      document.getElementById("inpSeed").value = Math.floor(100000 + Math.random() * 9000000);
+    });
+    document.getElementById("btnRunSingleMatch").addEventListener("click", runSingleBattle);
+    document.getElementById("btnRunSeriesBench").addEventListener("click", runBenchmarkSeries);
+
+    document.getElementById("btnPlayPause").addEventListener("click", function() {
+      if (app.playing) stopPlayback(); else startPlayback();
+    });
+    document.getElementById("btnStepStart").addEventListener("click", function() { stopPlayback(); app.curFrame = 0; drawCurrentFrame(); });
+    document.getElementById("btnStepEnd").addEventListener("click", function() { stopPlayback(); app.curFrame = Math.max(0, app.frames.length - 1); drawCurrentFrame(); });
+    document.getElementById("btnStepPrev").addEventListener("click", function() { stopPlayback(); app.curFrame = Math.max(0, app.curFrame - 1); drawCurrentFrame(); });
+    document.getElementById("btnStepNext").addEventListener("click", function() { stopPlayback(); app.curFrame = Math.min(app.frames.length - 1, app.curFrame + 1); drawCurrentFrame(); });
+
+    document.getElementById("frameSlider").addEventListener("input", function(e) {
+      stopPlayback();
+      app.curFrame = Number(e.target.value);
+      drawCurrentFrame();
+    });
+
+    function setSpeed(s) {
+      app.speed = s;
+      [1, 3, 8].forEach(function(k) {
+        document.getElementById("btnSpd" + k).className = (k === s)
+          ? "px-2 py-1 rounded bg-amber-500/25 border border-amber-400/50 text-amber-200 mono text-[11px]"
+          : "px-2 py-1 rounded bg-slate-800 border border-slate-700 text-slate-300 mono text-[11px]";
+      });
+      if (app.playing) startPlayback();
+    }
+    document.getElementById("btnSpd1").addEventListener("click", function() { setSpeed(1); });
+    document.getElementById("btnSpd3").addEventListener("click", function() { setSpeed(3); });
+    document.getElementById("btnSpd8").addEventListener("click", function() { setSpeed(8); });
+
+    window.addEventListener("resize", drawCurrentFrame);
+
+    if (IS_CPP_SERVER) {
+      document.getElementById("backendStatusText").textContent = "C++17 Native Subprocess Arena";
+      fetch("/api/detect_bots")
+        .then(function(r) { return r.json(); })
+        .then(function(info) {
+          app.detectedKoduma = info.koduma || {};
+          if (info.hasAnyKoduma) {
+            document.getElementById("selAgentP1").value = "KODUMA_AUTO";
+          }
+          switchGame("locm");
+        })
+        .catch(function() { switchGame("locm"); });
+    } else {
+      switchGame("locm");
+    }
+  };
+})();
+</script>
+</body>
+</html>
