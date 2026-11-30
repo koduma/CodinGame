@@ -1,9 +1,9 @@
 # CodinGame Carbon Arena（4タイトル公式準拠レフェリー ＋ Gemini Carbon 本気AI ＋ `koduma/CodinGame` 対戦スイート）
 
-g++ -std=c++17 -O3 koduma_bots/LEGENDS_OF_CODE_AND_MAGIC.cpp -o koduma_bots/koduma_locm
-g++ -std=c++17 -O3 koduma_bots/FALL_CHALLENGE_2020.cpp       -o koduma_bots/koduma_fc2020
-g++ -std=c++17 -O3 koduma_bots/SMASH_THE_CODE.cpp            -o koduma_bots/koduma_smash
-g++ -std=c++17 -O3 koduma_bots/HYPERSONIC.cpp                -o koduma_bots/koduma_hypersonic
+#### g++ -std=c++17 -O3 koduma_bots/LEGENDS_OF_CODE_AND_MAGIC.cpp -o koduma_bots/koduma_locm
+#### g++ -std=c++17 -O3 koduma_bots/FALL_CHALLENGE_2020.cpp       -o koduma_bots/koduma_fc2020
+#### g++ -std=c++17 -O3 koduma_bots/SMASH_THE_CODE.cpp            -o koduma_bots/koduma_smash
+#### g++ -std=c++17 -O3 koduma_bots/HYPERSONIC.cpp                -o koduma_bots/koduma_hypersonic
 
 対応タイトル：
 1. **Legends of Code & Magic**（全160枚完全収録・30ターンドラフト＋バトル・ルーン・6キーワード能力完全準拠）
