@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 set -e
 echo "===================================================================="
-echo " CodinGame Carbon Arena — Auto-Setup with koduma/CodinGame (Linux)"
+echo " CodinGame Carbon Arena v3 — Auto-Setup with koduma/CodinGame (Linux)"
 echo "===================================================================="
+
+pkill -f "./cg_carbon_arena" 2>/dev/null || true
 
 if [ ! -d "koduma_bots" ]; then
     echo "[1/3] Cloning https://github.com/koduma/CodinGame.git into ./koduma_bots ..."
@@ -17,7 +19,7 @@ if [ -f "koduma_bots/LEGENDS_OF_CODE_AND_MAGIC.cpp" ]; then
     g++ -std=c++17 -O3 koduma_bots/HYPERSONIC.cpp                -o koduma_bots/koduma_hypersonic
 fi
 
-echo "[3/3] Building C++17 4-Game Referee + Gemini Carbon AI Server ..."
+echo "[3/3] Building C++17 4-Game Referee + Gemini Carbon AI Server (v3) ..."
 g++ -std=c++17 -O2 cg_carbon_arena.cpp -pthread -o cg_carbon_arena
 echo "Launching CodinGame Carbon Arena GUI..."
 ./cg_carbon_arena

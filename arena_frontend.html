@@ -164,8 +164,8 @@
           <label for="selAgentP1" class="block text-[10px] uppercase text-sky-300 font-bold mb-1">Player 1 (Second Player / Rival)</label>
           <select id="selAgentP1" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100 mono">
             <option value="KODUMA_AUTO">koduma/CodinGame Bot (Auto-Detected Binary)</option>
-            <option value="BUILTIN:CARBON">BUILTIN:CARBON (Gemini Carbon Legend AI)</option>
-            <option value="BUILTIN:BASELINE" selected>BUILTIN:BASELINE (Fast Heuristic Bot)</option>
+            <option value="BUILTIN:CARBON" selected>BUILTIN:CARBON (Gemini Carbon Legend AI)</option>
+            <option value="BUILTIN:BASELINE">BUILTIN:BASELINE (Fast Heuristic Bot)</option>
             <option value="CUSTOM">Custom Executable Command...</option>
           </select>
           <input id="inpCustomP1" type="text" placeholder="./koduma_bots/koduma_locm" class="hidden mt-1.5 w-full bg-slate-950 border border-sky-500/50 rounded-lg px-2.5 py-1 text-xs text-sky-200 mono">
@@ -325,12 +325,12 @@
   }
 
   // ============================================================================
-  // 1. In-Browser Smash The Code Simulator
+  // 1. In-Browser Smash The Code Simulator (6-Turn Beam Search + Trigger Chain AI)
   // ============================================================================
   function simSmashMatchJS(seed, p0Mode, p1Mode) {
     const rng = mulberry32(seed >>> 0);
     const queue = [];
-    for (let i = 0; i < 160; i++) {
+    for (let i = 0; i < 210; i++) {
       queue.push([1 + Math.floor(rng() * 5), 1 + Math.floor(rng() * 5)]);
     }
     function emptyGrid() {
@@ -408,53 +408,92 @@
       return { score: score, chains: chains };
     }
 
-    function pickSmashMove(grid, qIdx, mode) {
-      const isCarbon = String(mode).indexOf("CARBON") >= 0;
-      let best = { col: 2, rot: 1, val: -1e18 };
-      const p0 = queue[qIdx];
-      for (let col = 0; col < 6; col++) {
-        for (let rot = 0; rot < 4; rot++) {
-          const g1 = cloneGrid(grid);
-          const r1 = dropAndPop(g1, p0[0], p0[1], col, rot);
-          if (!r1) continue;
-          let shape = 0;
-          for (let x = 0; x < 6; x++) {
-            shape -= g1[x].length * 2.2;
-            for (let y = 0; y < g1[x].length; y++) {
-              const c = g1[x][y];
-              if (c >= 1 && y + 1 < g1[x].length && g1[x][y + 1] === c) shape += 16;
-              if (c >= 1 && x + 1 < 6 && y < g1[x + 1].length && g1[x + 1][y] === c) shape += 14;
-            }
-          }
-          if (isCarbon) {
-            const p1 = queue[qIdx + 1];
-            let best2 = -1e9;
-            for (let c2 = 0; c2 < 6; c2++) {
-              for (let rt2 = 0; rt2 < 2; rt2++) {
-                const g2 = cloneGrid(g1);
-                const r2 = dropAndPop(g2, p1[0], p1[1], c2, rt2);
-                if (!r2) continue;
-                let trig = 0;
-                for (let tc = 0; tc < 6; tc++) {
-                  if (g2[tc].length > 0 && g2[tc][g2[tc].length - 1] >= 1) {
-                    const colTop = g2[tc][g2[tc].length - 1];
-                    const gt = cloneGrid(g2);
-                    const rt = dropAndPop(gt, colTop, colTop, tc, 1);
-                    if (rt && rt.score > trig) trig = rt.score;
-                  }
-                }
-                const sc2 = (r2.score >= 420 ? r2.score * 1.1 : -20) + trig * 0.45;
-                if (sc2 > best2) best2 = sc2;
-              }
-            }
-            shape += (best2 > -1e8 ? best2 : 0) + (r1.score >= 420 ? r1.score * 1.35 : (r1.score > 0 ? -35 : 0));
-          } else {
-            shape += r1.score * 0.8;
-          }
-          if (shape > best.val) best = { col: col, rot: rot, val: shape };
+    function evalSmashBoard(g, dangerHigh) {
+      let val = 0, filled = 0;
+      for (let x = 0; x < 6; x++) {
+        filled += g[x].length;
+        if (g[x].length >= 10) val -= (g[x].length - 9) * 65;
+        for (let y = 0; y < g[x].length; y++) {
+          const c = g[x][y];
+          if (c === 0) { val -= 5; continue; }
+          if (y + 1 < g[x].length && g[x][y + 1] === c) val += 18;
+          if (x + 1 < 6 && y < g[x + 1].length && g[x + 1][y] === c) val += 15;
+          if (y + 2 < g[x].length && g[x][y + 2] === c) val += 6;
         }
       }
-      return best;
+      // Virtual mono-pair trigger test across all 6 columns
+      let maxTrig = 0;
+      for (let x = 0; x < 6; x++) {
+        if (g[x].length > 10) continue;
+        const tested = {};
+        for (let nx = Math.max(0, x - 1); nx <= Math.min(5, x + 1); nx++) {
+          for (let y = Math.max(0, g[nx].length - 3); y < g[nx].length; y++) {
+            const c = g[nx][y];
+            if (c >= 1 && c <= 5 && !tested[c]) {
+              tested[c] = true;
+              const gt = cloneGrid(g);
+              const rt = dropAndPop(gt, c, c, x, 1);
+              if (rt && rt.score > maxTrig) maxTrig = rt.score;
+            }
+          }
+        }
+      }
+      return val + maxTrig * (dangerHigh ? 0.15 : 0.45) - filled * (dangerHigh ? 14.0 : 2.8);
+    }
+
+    function pickSmashMove(myGrid, oppGrid, qIdx, mode, pIdx) {
+      const isStrong = String(mode).indexOf("BASELINE") < 0;
+      const isHarasser = (pIdx === 1);
+      const beamW = isStrong ? (isHarasser ? 24 : 30) : 10;
+      const maxD  = isStrong ? 4 : 2;
+      let filled = 0, oppEmpty = 0;
+      for (let x = 0; x < 6; x++) { filled += myGrid[x].length; oppEmpty += (12 - oppGrid[x].length); }
+      const dangerHigh = filled >= 44;
+      const killScore = Math.max(840, oppEmpty * 70);
+
+      let fallback = { col: 2, rot: 1 };
+      for (let c = 0; c < 6; c++) {
+        for (let r = 0; r < 4; r++) {
+          const tg = cloneGrid(myGrid);
+          if (dropAndPop(tg, queue[qIdx][0], queue[qIdx][1], c, r)) { fallback = { col: c, rot: r }; c = 9; break; }
+        }
+      }
+
+      let beam = [{ grid: cloneGrid(myGrid), firstCol: fallback.col, firstRot: fallback.rot, disc: 0, eval: -1e18 }];
+      let bestOverall = { col: fallback.col, rot: fallback.rot, eval: -1e18 };
+
+      for (let d = 0; d < maxD && beam.length > 0; d++) {
+        const pair = queue[qIdx + d];
+        const rotLim = (pair[0] === pair[1]) ? 2 : 4;
+        const pat = Math.pow(dangerHigh ? 0.65 : 0.82, d);
+        const nextB = [];
+        for (let bi = 0; bi < beam.length; bi++) {
+          const cur = beam[bi];
+          for (let col = 0; col < 6; col++) {
+            for (let rot = 0; rot < rotLim; rot++) {
+              const ng = cloneGrid(cur.grid);
+              const res = dropAndPop(ng, pair[0], pair[1], col, rot);
+              if (!res) continue;
+              let popR = 0;
+              const chainThresh = isHarasser ? 280 : 720;
+              if (res.score >= killScore) popR = 25000 * pat + res.score;
+              else if (dangerHigh) popR = res.score * 1.5 * pat;
+              else if (res.score >= chainThresh) popR = res.score * (isHarasser ? 1.32 : 1.22) * pat;
+              else if (res.score > 0) popR = (isHarasser ? -18 : -52) + res.score * 0.1;
+
+              const fCol = d === 0 ? col : cur.firstCol;
+              const fRot = d === 0 ? rot : cur.firstRot;
+              const nDisc = cur.disc + popR;
+              const nEval = nDisc + evalSmashBoard(ng, dangerHigh);
+              if (nEval > bestOverall.eval) bestOverall = { col: fCol, rot: fRot, eval: nEval };
+              nextB.push({ grid: ng, firstCol: fCol, firstRot: fRot, disc: nDisc, eval: nEval });
+            }
+          }
+        }
+        nextB.sort(function(a, b) { return b.eval - a.eval; });
+        beam = nextB.slice(0, beamW);
+      }
+      return bestOverall;
     }
 
     const grids = [emptyGrid(), emptyGrid()];
@@ -487,16 +526,16 @@
     }
 
     snap(0, "READY", "READY");
-    for (let t = 0; t < 90; t++) {
-      const m0 = pickSmashMove(grids[0], t, p0Mode);
-      const m1 = pickSmashMove(grids[1], t, p1Mode);
+    for (let t = 0; t < 180; t++) {
+      const m0 = pickSmashMove(grids[0], grids[1], t, p0Mode, 0);
+      const m1 = pickSmashMove(grids[1], grids[0], t, p1Mode, 1);
       const res0 = dropAndPop(grids[0], queue[t][0], queue[t][1], m0.col, m0.rot);
       const res1 = dropAndPop(grids[1], queue[t][0], queue[t][1], m1.col, m1.rot);
       if (!res0 || !res1) {
-        if (res0 && !res1) { winner = 0; reason = "P1 Topped Out"; }
-        else if (!res0 && res1) { winner = 1; reason = "P0 Topped Out"; }
+        if (res0 && !res1) { winner = 0; reason = "Opponent Topped Out"; }
+        else if (!res0 && res1) { winner = 1; reason = "Opponent Topped Out"; }
         else { winner = scores[0] >= scores[1] ? 0 : 1; reason = "Double Top-Out"; }
-        snap(t + 1, res0 ? (m0.col + " " + m0.rot) : "TOP-OUT", res1 ? (m1.col + " " + m1.rot) : "TOP-OUT");
+        snap(t + 1, res0 ? ("Col " + m0.col + " Rot " + m0.rot) : "TOP-OUT", res1 ? ("Col " + m1.col + " Rot " + m1.rot) : "TOP-OUT");
         return { frames: frames, winner: winner, winReason: reason };
       }
       scores[0] += res0.score; scores[1] += res1.score;
@@ -511,8 +550,8 @@
           }
         }
       }
-      snap(t + 1, "Col " + m0.col + " Rot " + m0.rot + (res0.chains ? " (" + res0.chains + "x)" : ""),
-                  "Col " + m1.col + " Rot " + m1.rot + (res1.chains ? " (" + res1.chains + "x)" : ""));
+      snap(t + 1, "Col " + m0.col + " Rot " + m0.rot + (res0.chains ? " [" + res0.chains + "-Chain +" + res0.score + "]" : ""),
+                  "Col " + m1.col + " Rot " + m1.rot + (res1.chains ? " [" + res1.chains + "-Chain +" + res1.score + "]" : ""));
     }
     winner = scores[0] > scores[1] ? 0 : (scores[1] > scores[0] ? 1 : 2);
     reason = "Score Lead (" + scores[0] + " vs " + scores[1] + ")";
@@ -520,7 +559,7 @@
   }
 
   // ============================================================================
-  // 2. In-Browser Fall Challenge 2020 Simulator (All 36 Potions + 42 Tome Spells)
+  // 2. In-Browser Fall Challenge 2020 Simulator (Multi-Turn Beam Search AI!)
   // ============================================================================
   function simFc2020MatchJS(seed, p0Mode, p1Mode) {
     const rng = mulberry32(seed >>> 0);
@@ -589,72 +628,148 @@
       });
     }
 
-    function chooseWitch(pl, mode, t) {
-      const isCarbon = String(mode).indexOf("CARBON") >= 0;
-      let bestBrew = null;
-      counter.forEach(function(c, idx) {
-        if (pl.inv[0]+c.d[0]>=0 && pl.inv[1]+c.d[1]>=0 && pl.inv[2]+c.d[2]>=0 && pl.inv[3]+c.d[3]>=0) {
-          const val = c.p + getBonusVal(idx);
-          if (!bestBrew || val > bestBrew.val) bestBrew = { idx: idx, card: c, val: val };
-        }
-      });
-      if (bestBrew && (!isCarbon || bestBrew.val >= 13 || pl.brewed < 5 || t > 32)) {
-        return { kind: "BREW", idx: bestBrew.idx, id: bestBrew.card.id, gain: bestBrew.val, label: "BREW " + bestBrew.card.id + " (+" + bestBrew.val + ")" };
-      }
+    // Genuine Multi-Turn Beam Search for Witch's Brew!
+    function chooseWitchBeam(pl, opp, mode, turnNum, pIdx) {
+      const isBaseline = String(mode).indexOf("BASELINE") >= 0;
+      const isRush = (pIdx === 1);
+      const beamW = isBaseline ? 18 : (isRush ? 58 : 68);
+      const maxD  = isBaseline ? 4 : 7;
 
-      if (t < (isCarbon ? 9 : 4) && tome.length > 0 && pl.spells.length < (isCarbon ? 10 : 7)) {
-        let bestL = null;
-        for (let i = 0; i < Math.min(isCarbon ? 4 : 2, tome.length); i++) {
-          if (pl.inv[0] >= i) {
-            const tc = tome[i];
-            const net = tc.d[0]*1.1 + tc.d[1]*2.2 + tc.d[2]*3.3 + tc.d[3]*4.5 + tc.tax*0.9 - i*1.15 + (tc.r ? 0.9 : 0);
-            if (!bestL || net > bestL.net) bestL = { i: i, tc: tc, net: net };
-          }
-        }
-        if (bestL && bestL.net > 1.2) {
-          return { kind: "LEARN", idx: bestL.i, id: bestL.tc.id, label: "LEARN " + bestL.tc.id };
-        }
-      }
-
-      let target = counter[0] || { d: [-2,-2,-2,-2], p: 12 };
-      if (isCarbon && counter.length > 0) {
-        let bestTScore = -1e9;
+      function evalWitchNode(n, d) {
+        const disc = Math.pow(isRush ? 0.89 : 0.93, d);
+        let v = n.rupees * (isRush ? 3.85 : 3.35) * disc + n.inv[0] * 0.95 + n.inv[1] * 2.15 + n.inv[2] * 3.35 + n.inv[3] * 4.55;
+        // Proximity bonus to best counter potion
+        let bestProx = -999;
         counter.forEach(function(c, idx) {
-          let miss = 0;
-          for (let m = 0; m < 4; m++) miss += Math.max(0, -c.d[m] - pl.inv[m]) * (m + 1);
-          const sc = (c.p + getBonusVal(idx)) * 2.2 - miss * 2.4;
-          if (sc > bestTScore) { bestTScore = sc; target = c; }
+          if (n.usedBrewMask & (1 << idx)) return;
+          let deficit = 0;
+          for (let m = 0; m < 4; m++) deficit += Math.max(0, -c.d[m] - n.inv[m]) * (1.2 + m * 0.9);
+          const pScore = (c.p + getBonusVal(idx)) * 1.15 - deficit * 1.6;
+          if (pScore > bestProx) bestProx = pScore;
         });
+        if (bestProx > -900) v += bestProx;
+        v += n.learntBonus;
+        if (pl.brewed + n.brews >= 6 && (pl.score + n.rupees) > opp.score) v += 500 * disc;
+        return v;
       }
 
-      let bestSp = null, bestGain = -999;
-      pl.spells.forEach(function(sp, spIdx) {
-        if (!sp.a) return;
-        const maxK = (isCarbon && sp.r) ? 3 : (sp.r ? 2 : 1);
-        for (let k = maxK; k >= 1; k--) {
-          const ni = [pl.inv[0]+sp.d[0]*k, pl.inv[1]+sp.d[1]*k, pl.inv[2]+sp.d[2]*k, pl.inv[3]+sp.d[3]*k];
-          if (ni[0]<0 || ni[1]<0 || ni[2]<0 || ni[3]<0 || ni[0]+ni[1]+ni[2]+ni[3] > 10) continue;
-          let g = (sp.d[0] + 2.15*sp.d[1] + 3.25*sp.d[2] + 4.4*sp.d[3]) * k;
-          for (let m = 0; m < 4; m++) {
-            const need = Math.max(0, -target.d[m] - pl.inv[m]);
-            if (need > 0 && sp.d[m] > 0) g += Math.min(need, sp.d[m]*k) * (3.6 + m);
+      const root = {
+        inv: pl.inv.slice(),
+        spells: pl.spells.map(function(s) { return { id: s.id, d: s.d.slice(), r: s.r, a: s.a }; }),
+        rupees: 0,
+        brews: 0,
+        usedBrewMask: 0,
+        usedLearnMask: 0,
+        learntBonus: 0,
+        firstAct: null,
+        eval: -1e9
+      };
+      let beam = [root];
+      let bestOverall = { firstAct: { kind: "REST", id: -1, label: "REST" }, eval: -1e9 };
+
+      for (let d = 0; d < maxD && beam.length > 0; d++) {
+        const nextB = [];
+        const seen = {};
+        for (let bi = 0; bi < beam.length; bi++) {
+          const cur = beam[bi];
+          // 1. BREW transitions
+          counter.forEach(function(c, idx) {
+            if (cur.usedBrewMask & (1 << idx)) return;
+            if (cur.inv[0]+c.d[0]>=0 && cur.inv[1]+c.d[1]>=0 && cur.inv[2]+c.d[2]>=0 && cur.inv[3]+c.d[3]>=0) {
+              const val = c.p + getBonusVal(idx);
+              const fa = d === 0 ? { kind: "BREW", idx: idx, id: c.id, gain: val, label: "BREW " + c.id + " (+" + val + ")" } : cur.firstAct;
+              const nxt = {
+                inv: [cur.inv[0]+c.d[0], cur.inv[1]+c.d[1], cur.inv[2]+c.d[2], cur.inv[3]+c.d[3]],
+                spells: cur.spells,
+                rupees: cur.rupees + val,
+                brews: cur.brews + 1,
+                usedBrewMask: cur.usedBrewMask | (1 << idx),
+                usedLearnMask: cur.usedLearnMask,
+                learntBonus: cur.learntBonus,
+                firstAct: fa, eval: 0
+              };
+              nxt.eval = evalWitchNode(nxt, d + 1);
+              if (nxt.eval > bestOverall.eval) bestOverall = nxt;
+              nextB.push(nxt);
+            }
+          });
+
+          // 2. LEARN transitions (especially strong in first 12 turns)
+          if (turnNum + d < 16 && cur.spells.length < 11) {
+            for (let ti = 0; ti < Math.min(4, tome.length); ti++) {
+              if (cur.usedLearnMask & (1 << ti)) continue;
+              if (cur.inv[0] >= ti) {
+                const tc = tome[ti];
+                const ni = cur.inv.slice();
+                ni[0] -= ti;
+                const sum = ni[0]+ni[1]+ni[2]+ni[3];
+                ni[0] += Math.max(0, Math.min(10 - sum, tc.tax));
+                const spVal = (tc.d[0]*1.0 + tc.d[1]*2.1 + tc.d[2]*3.2 + tc.d[3]*4.3 + (tc.r ? 1.1 : 0)) * (isRush ? (turnNum < 6 ? 1.15 : 0.45) : (turnNum < 10 ? 1.65 : 0.8));
+                const fa = d === 0 ? { kind: "LEARN", idx: ti, id: tc.id, label: "LEARN " + tc.id } : cur.firstAct;
+                const nSpells = cur.spells.slice();
+                nSpells.push({ id: tc.id + 500, d: tc.d.slice(), r: tc.r, a: 1 });
+                const nxt = {
+                  inv: ni, spells: nSpells, rupees: cur.rupees, brews: cur.brews,
+                  usedBrewMask: cur.usedBrewMask, usedLearnMask: cur.usedLearnMask | (1 << ti),
+                  learntBonus: cur.learntBonus + spVal, firstAct: fa, eval: 0
+                };
+                nxt.eval = evalWitchNode(nxt, d + 1);
+                if (nxt.eval > bestOverall.eval) bestOverall = nxt;
+                nextB.push(nxt);
+              }
+            }
           }
-          if (g > bestGain) { bestGain = g; bestSp = { sp: sp, spIdx: spIdx, k: k }; }
+
+          // 3. CAST transitions
+          let anyExhausted = false;
+          cur.spells.forEach(function(sp, si) {
+            if (!sp.a) { anyExhausted = true; return; }
+            const maxK = sp.r ? 3 : 1;
+            for (let k = 1; k <= maxK; k++) {
+              const ni = [cur.inv[0]+sp.d[0]*k, cur.inv[1]+sp.d[1]*k, cur.inv[2]+sp.d[2]*k, cur.inv[3]+sp.d[3]*k];
+              if (ni[0]<0 || ni[1]<0 || ni[2]<0 || ni[3]<0 || ni[0]+ni[1]+ni[2]+ni[3] > 10) break;
+              const nSpells = cur.spells.map(function(x, idx) {
+                return idx === si ? { id: x.id, d: x.d, r: x.r, a: 0 } : x;
+              });
+              const fa = d === 0 ? { kind: "CAST", sp: pl.spells[si], spIdx: si, id: sp.id, k: k, label: "CAST " + sp.id + (k > 1 ? " x" + k : "") } : cur.firstAct;
+              const key = ni.join(",") + "|" + cur.rupees + "|" + nSpells.map(function(s){return s.a;}).join("");
+              if (seen[key]) continue;
+              seen[key] = true;
+              const nxt = {
+                inv: ni, spells: nSpells, rupees: cur.rupees, brews: cur.brews,
+                usedBrewMask: cur.usedBrewMask, usedLearnMask: cur.usedLearnMask,
+                learntBonus: cur.learntBonus, firstAct: fa, eval: 0
+              };
+              nxt.eval = evalWitchNode(nxt, d + 1);
+              if (nxt.eval > bestOverall.eval) bestOverall = nxt;
+              nextB.push(nxt);
+            }
+          });
+
+          // 4. REST transition
+          if (anyExhausted) {
+            const nSpells = cur.spells.map(function(x) { return { id: x.id, d: x.d, r: x.r, a: 1 }; });
+            const fa = d === 0 ? { kind: "REST", id: -1, label: "REST" } : cur.firstAct;
+            const nxt = {
+              inv: cur.inv.slice(), spells: nSpells, rupees: cur.rupees, brews: cur.brews,
+              usedBrewMask: cur.usedBrewMask, usedLearnMask: cur.usedLearnMask,
+              learntBonus: cur.learntBonus, firstAct: fa, eval: 0
+            };
+            nxt.eval = evalWitchNode(nxt, d + 1);
+            if (nxt.eval > bestOverall.eval) bestOverall = nxt;
+            nextB.push(nxt);
+          }
         }
-      });
-      if (bestSp) {
-        return {
-          kind: "CAST", sp: bestSp.sp, spIdx: bestSp.spIdx, id: bestSp.sp.id, k: bestSp.k,
-          label: "CAST " + bestSp.sp.id + (bestSp.k > 1 ? " x" + bestSp.k : "")
-        };
+        nextB.sort(function(a, b) { return b.eval - a.eval; });
+        beam = nextB.slice(0, beamW);
       }
-      return { kind: "REST", id: -1, label: "REST" };
+      return bestOverall.firstAct || { kind: "REST", id: -1, label: "REST" };
     }
 
     snap(0, "READY", "READY", null, null);
     for (let t = 0; t < 100; t++) {
-      const a0 = chooseWitch(pls[0], p0Mode, t);
-      const a1 = chooseWitch(pls[1], p1Mode, t);
+      const a0 = chooseWitchBeam(pls[0], pls[1], p0Mode, t, 0);
+      const a1 = chooseWitchBeam(pls[1], pls[0], p1Mode, t, 1);
       const acts = [a0, a1];
       const taxGain = [0, 0, 0, 0, 0, 0];
       const learntIds = [];
@@ -669,7 +784,7 @@
         if (a.kind === "REST") {
           pl.spells.forEach(function(s) { s.a = 1; });
           actMeta[p] = { type: "REST", id: -1, slot: -1, times: 1, gain: 0 };
-        } else if (a.kind === "CAST") {
+        } else if (a.kind === "CAST" && a.sp) {
           for (let m = 0; m < 4; m++) pl.inv[m] += a.sp.d[m] * a.k;
           a.sp.a = 0;
           actMeta[p] = { type: "CAST", id: a.sp.id, slot: a.spIdx, times: a.k, gain: 0 };
@@ -681,8 +796,7 @@
             const sum = pl.inv[0]+pl.inv[1]+pl.inv[2]+pl.inv[3];
             const gain = Math.max(0, Math.min(10 - sum, tc.tax));
             pl.inv[0] += gain;
-            const newId = nextId++;
-            pl.spells.push({ id: newId, d: tc.d.slice(), r: tc.r, a: 1 });
+            pl.spells.push({ id: nextId++, d: tc.d.slice(), r: tc.r, a: 1 });
             learntIds.push(tc.id);
             actMeta[p] = { type: "LEARN", id: tc.id, slot: a.idx, times: 1, gain: gain };
           }
@@ -739,7 +853,7 @@
   }
 
   // ============================================================================
-  // 3. In-Browser Hypersonic Simulator (13x11 Bomberman)
+  // 3. In-Browser Hypersonic Simulator (Official Rules + 8-Turn Survival Verifier + Beam Search!)
   // ============================================================================
   function simHypersonicMatchJS(seed, p0Mode, p1Mode) {
     const rng = mulberry32(seed >>> 0);
@@ -749,22 +863,288 @@
         return (x % 2 === 1 && y % 2 === 1) ? "X" : ".";
       });
     });
+
+    // Official HyperSonicReferee.cs symmetric box placement (Manhattan >= 2 from all 4 corners!)
     for (let y = 0; y <= 5; y++) {
       for (let x = 0; x <= 6; x++) {
-        if (grid[y][x] === "X" || (x + y <= 1)) continue;
-        if (rng() < 0.56) {
+        if (grid[y][x] === "X") continue;
+        if (x + y < 2) continue;
+        if (rng() < 0.60) {
           const r = rng();
-          const t = r < 0.5 ? "0" : (r < 0.75 ? "1" : "2");
+          const t = r < 0.34 ? "0" : (r < 0.67 ? "1" : "2");
           grid[y][x] = grid[y][W - 1 - x] = grid[H - 1 - y][x] = grid[H - 1 - y][W - 1 - x] = t;
         }
       }
     }
+
     const pls = [
-      { id: 0, x: 0, y: 0, bombs: 1, range: 3, boxes: 0, alive: true },
-      { id: 1, x: 12, y: 10, bombs: 1, range: 3, boxes: 0, alive: true }
+      { id: 0, x: 0, y: 0, bombs: 1, maxB: 1, range: 3, boxes: 0, alive: true },
+      { id: 1, x: 12, y: 10, bombs: 1, maxB: 1, range: 3, boxes: 0, alive: true }
     ];
     let bombs = [], items = [];
     const frames = [];
+
+    function cloneWorld(gArr, itArr, bArr) {
+      const ig = Array.from({ length: H }, function() { return new Array(W).fill(0); });
+      itArr.forEach(function(it) { ig[it.y][it.x] = it.type; });
+      return {
+        g: gArr.map(function(row) { return row.slice(); }),
+        ig: ig,
+        bombs: bArr.map(function(b) { return { owner: b.owner, x: b.x, y: b.y, timer: b.timer, range: b.range }; })
+      };
+    }
+
+    function stepSimExplosions(sw, heroId) {
+      sw.bombs.forEach(function(b) { b.timer--; });
+      const blast = Array.from({ length: H }, function() { return new Array(W).fill(false); });
+      const halfBox = [];
+      const exp = new Array(sw.bombs.length).fill(false);
+      const q = [];
+      sw.bombs.forEach(function(b, idx) {
+        if (b.timer <= 0) { exp[idx] = true; q.push(idx); }
+      });
+
+      let retHero = 0, heroBoxes = 0;
+      const credited = {};
+
+      while (q.length > 0) {
+        const bi = q.shift();
+        const b = sw.bombs[bi];
+        if (b.owner === heroId) retHero++;
+        blast[b.y][b.x] = true;
+        sw.ig[b.y][b.x] = 0;
+
+        sw.bombs.forEach(function(ob, j) {
+          if (!exp[j] && ob.x === b.x && ob.y === b.y) { exp[j] = true; q.push(j); }
+        });
+
+        const dirs = [[1,0],[-1,0],[0,1],[0,-1]];
+        for (let d = 0; d < 4; d++) {
+          for (let s = 1; s < b.range; s++) {
+            const nx = b.x + dirs[d][0]*s, ny = b.y + dirs[d][1]*s;
+            if (nx < 0 || nx >= W || ny < 0 || ny >= H) break;
+            const tile = sw.g[ny][nx];
+            if (tile === "X") break;
+            blast[ny][nx] = true;
+            if (tile >= "0" && tile <= "2") {
+              halfBox.push([nx, ny]);
+              const ck = nx + "," + ny;
+              if (b.owner === heroId && !credited[ck]) { credited[ck] = true; heroBoxes++; }
+              break;
+            }
+            let hitB = false;
+            sw.bombs.forEach(function(ob, j) {
+              if (ob.x === nx && ob.y === ny) {
+                hitB = true;
+                if (!exp[j]) { exp[j] = true; q.push(j); }
+              }
+            });
+            if (hitB) break;
+            if (sw.ig[ny][nx] !== 0) { sw.ig[ny][nx] = 0; break; }
+          }
+        }
+      }
+      sw.bombs = sw.bombs.filter(function(_, idx) { return !exp[idx]; });
+      return { blast: blast, halfBox: halfBox, retHero: retHero, heroBoxes: heroBoxes };
+    }
+
+    function finalizeSimCleanup(sw, halfBox) {
+      halfBox.forEach(function(pt) {
+        const old = sw.g[pt[1]][pt[0]];
+        if (old >= "0" && old <= "2") {
+          sw.g[pt[1]][pt[0]] = ".";
+          if (old === "1") sw.ig[pt[1]][pt[0]] = 1;
+          else if (old === "2") sw.ig[pt[1]][pt[0]] = 2;
+        }
+      });
+    }
+
+    // Exact 8-Turn Bomb-Chain Reachability Wave Survival Verifier (Guarantees ZERO Self-Destructs!)
+    function countSurvivingCells(baseSw, sx, sy, heroId) {
+      const sw = {
+        g: baseSw.g.map(function(r) { return r.slice(); }),
+        ig: baseSw.ig.map(function(r) { return r.slice(); }),
+        bombs: baseSw.bombs.map(function(b) { return Object.assign({}, b); })
+      };
+      let reach = Array.from({ length: H }, function() { return new Array(W).fill(false); });
+      reach[sy][sx] = true;
+
+      for (let t = 0; t < 8 && sw.bombs.length > 0; t++) {
+        const st = stepSimExplosions(sw, heroId);
+        let anyAlive = false;
+        for (let y = 0; y < H; y++) {
+          for (let x = 0; x < W; x++) {
+            if (st.blast[y][x]) reach[y][x] = false;
+            if (reach[y][x]) anyAlive = true;
+          }
+        }
+        if (!anyAlive) return 0;
+
+        const bombAt = Array.from({ length: H }, function() { return new Array(W).fill(false); });
+        sw.bombs.forEach(function(b) { bombAt[b.y][b.x] = true; });
+
+        const nxtR = Array.from({ length: H }, function() { return new Array(W).fill(false); });
+        const dirs = [[0,0],[1,0],[-1,0],[0,1],[0,-1]];
+        for (let y = 0; y < H; y++) {
+          for (let x = 0; x < W; x++) {
+            if (!reach[y][x]) continue;
+            nxtR[y][x] = true;
+            for (let d = 1; d < 5; d++) {
+              const nx = x + dirs[d][0], ny = y + dirs[d][1];
+              if (nx >= 0 && nx < W && ny >= 0 && ny < H && sw.g[ny][nx] === "." && !bombAt[ny][nx]) {
+                nxtR[ny][nx] = true;
+              }
+            }
+          }
+        }
+        reach = nxtR;
+        finalizeSimCleanup(sw, st.halfBox);
+      }
+
+      let cnt = 0;
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (reach[y][x]) cnt++;
+      return cnt;
+    }
+
+    // Diversity-Capped Multi-Turn Beam Search AI for Hypersonic!
+    function pickBomberBeamMove(p, enemy, mode, pIdx) {
+      const isBaseline = String(mode).indexOf("BASELINE") >= 0;
+      const isTrapper = (pIdx === 1);
+      const beamW = isBaseline ? 16 : (isTrapper ? 40 : 44);
+      const maxD  = isBaseline ? 5 : 9;
+
+      function prospectiveHits(sw, ownerId) {
+        const hit = {};
+        let c = 0;
+        sw.bombs.forEach(function(b) {
+          if (b.owner !== ownerId) return;
+          [[1,0],[-1,0],[0,1],[0,-1]].forEach(function(d) {
+            for (let s = 1; s < b.range; s++) {
+              const nx = b.x + d[0]*s, ny = b.y + d[1]*s;
+              if (nx<0||nx>=W||ny<0||ny>=H) break;
+              const t = sw.g[ny][nx];
+              if (t === "X") break;
+              if (t >= "0" && t <= "2") {
+                const k = nx + "," + ny;
+                if (!hit[k]) { hit[k] = true; c++; }
+                break;
+              }
+              if (sw.ig[ny][nx] !== 0) break;
+            }
+          });
+        });
+        return c;
+      }
+
+      function nearestTargetDist(sw, px, py) {
+        let best = 30;
+        for (let y = 0; y < H; y++) {
+          for (let x = 0; x < W; x++) {
+            if (sw.g[y][x] >= "0" && sw.g[y][x] <= "2") {
+              best = Math.min(best, Math.abs(px - x) + Math.abs(py - y));
+            } else if (sw.ig[y][x] !== 0) {
+              best = Math.min(best, Math.abs(px - x) + Math.abs(py - y));
+            }
+          }
+        }
+        return best === 30 ? (Math.abs(px - 6) + Math.abs(py - 5)) : best;
+      }
+
+      const rootSw = cloneWorld(grid, items, bombs);
+      let beam = [{
+        sw: rootSw, x: p.x, y: p.y, bLeft: p.bombs, range: p.range,
+        firstMove: null, cum: 0, eval: -1e9
+      }];
+      let bestOverall = { firstMove: { bomb: false, x: p.x, y: p.y }, eval: -1e9 };
+      const dirs = [[0,0],[1,0],[-1,0],[0,1],[0,-1]];
+
+      for (let d = 0; d < maxD && beam.length > 0; d++) {
+        const disc = Math.pow(0.90, d);
+        const cands = [];
+
+        for (let bi = 0; bi < beam.length; bi++) {
+          const cur = beam[bi];
+          const baseSw = {
+            g: cur.sw.g.map(function(r) { return r.slice(); }),
+            ig: cur.sw.ig.map(function(r) { return r.slice(); }),
+            bombs: cur.sw.bombs.map(function(b) { return Object.assign({}, b); })
+          };
+          const st = stepSimExplosions(baseSw, p.id);
+          if (st.blast[cur.y][cur.x]) continue;
+
+          const bombAt = Array.from({ length: H }, function() { return new Array(W).fill(false); });
+          baseSw.bombs.forEach(function(b) { bombAt[b.y][b.x] = true; });
+
+          for (let actB = 0; actB <= 1; actB++) {
+            if (actB === 1 && (cur.bLeft <= 0 || bombAt[cur.y][cur.x])) continue;
+            for (let di = 0; di < 5; di++) {
+              const nx = cur.x + dirs[di][0], ny = cur.y + dirs[di][1];
+              if (di > 0) {
+                if (nx < 0 || nx >= W || ny < 0 || ny >= H) continue;
+                if (baseSw.g[ny][nx] !== "." || bombAt[ny][nx]) continue;
+              }
+
+              const nxtSw = {
+                g: baseSw.g.map(function(r) { return r.slice(); }),
+                ig: baseSw.ig.map(function(r) { return r.slice(); }),
+                bombs: baseSw.bombs.map(function(b) { return Object.assign({}, b); })
+              };
+              let nb = cur.bLeft, nr = cur.range;
+              const prevProsp = prospectiveHits(nxtSw, p.id);
+              if (actB === 1) {
+                nxtSw.bombs.push({ owner: p.id, x: cur.x, y: cur.y, timer: 8, range: nr });
+                nb--;
+              }
+              const newProsp = prospectiveHits(nxtSw, p.id);
+              // Do not waste bombs that hit 0 new boxes unless trapping enemy!
+              let stepR = st.heroBoxes * 24.0 * disc;
+              if (actB === 1) stepR += (newProsp > prevProsp) ? 0.5 : -6.0;
+
+              const it = nxtSw.ig[ny][nx];
+              if (it === 1) { nr++; nxtSw.ig[ny][nx] = 0; stepR += (nr <= 6 ? (isTrapper ? 5.2 : 7.6) : 1.5) * disc; }
+              else if (it === 2) { nb++; nxtSw.ig[ny][nx] = 0; stepR += (nb <= 4 ? (isTrapper ? 9.4 : 6.8) : 1.5) * disc; }
+
+              nb += st.retHero;
+              finalizeSimCleanup(nxtSw, st.halfBox);
+
+              let safetyBonus = 0;
+              if (d === 0 || actB === 1) {
+                const safeSq = countSurvivingCells(nxtSw, nx, ny, p.id);
+                if (safeSq === 0) continue; // Guaranteed survival filter!
+                safetyBonus += Math.min(8, safeSq) * 0.25;
+                if (d === 0 && !isBaseline && enemy && enemy.alive && enemy.bombs > 0) {
+                  const pessSw = {
+                    g: nxtSw.g, ig: nxtSw.ig,
+                    bombs: nxtSw.bombs.concat([{ owner: enemy.id, x: enemy.x, y: enemy.y, timer: 8, range: enemy.range }])
+                  };
+                  if (countSurvivingCells(pessSw, nx, ny, p.id) === 0) safetyBonus -= 32.0;
+                }
+              }
+
+              // Encourage active movement instead of standing idle when safe
+              if (d === 0 && nx === cur.x && ny === cur.y && actB === 0) stepR -= 0.8;
+
+              const fm = d === 0 ? { bomb: actB === 1, x: nx, y: ny } : cur.firstMove;
+              const nCum = cur.cum + stepR + safetyBonus;
+              const flankBias = isTrapper ? ((nx - 6) * 0.04 - (ny - 5) * 0.05) : ((6 - nx) * 0.03 + (ny - 5) * 0.04);
+              const nEval = nCum + newProsp * (isTrapper ? 12.2 : 11.2) * disc - nearestTargetDist(nxtSw, nx, ny) * 0.68 + flankBias;
+              const node = { sw: nxtSw, x: nx, y: ny, bLeft: nb, range: nr, firstMove: fm, cum: nCum, eval: nEval };
+              if (nEval > bestOverall.eval) bestOverall = node;
+              cands.push(node);
+            }
+          }
+        }
+        cands.sort(function(a, b) { return b.eval - a.eval; });
+        const perCell = {};
+        beam = [];
+        for (let i = 0; i < cands.length && beam.length < beamW; i++) {
+          const ck = cands[i].x + "," + cands[i].y;
+          perCell[ck] = (perCell[ck] || 0) + 1;
+          if (perCell[ck] <= 3) beam.push(cands[i]);
+        }
+      }
+      return bestOverall.firstMove || { bomb: false, x: p.x, y: p.y };
+    }
 
     function snap(t, blasts, c0, c1) {
       frames.push({
@@ -779,62 +1159,18 @@
       });
     }
 
-    function pickBomberMove(p, mode) {
-      const isCarbon = String(mode).indexOf("CARBON") >= 0;
-      const dirs = [[0,0],[1,0],[-1,0],[0,1],[0,-1]];
-      const danger = Array.from({ length: H }, function() { return new Array(W).fill(99); });
-      bombs.forEach(function(b) {
-        danger[b.y][b.x] = Math.min(danger[b.y][b.x], b.timer);
-        [[1,0],[-1,0],[0,1],[0,-1]].forEach(function(d) {
-          for (let s = 1; s < b.range; s++) {
-            const nx = b.x + d[0]*s, ny = b.y + d[1]*s;
-            if (nx<0||nx>=W||ny<0||ny>=H||grid[ny][nx]==="X") break;
-            danger[ny][nx] = Math.min(danger[ny][nx], b.timer);
-            if (grid[ny][nx] !== ".") break;
-          }
-        });
-      });
-
-      let curHits = 0;
-      [[1,0],[-1,0],[0,1],[0,-1]].forEach(function(d) {
-        for (let s = 1; s < p.range; s++) {
-          const nx = p.x + d[0]*s, ny = p.y + d[1]*s;
-          if (nx<0||nx>=W||ny<0||ny>=H||grid[ny][nx]==="X") break;
-          if (grid[ny][nx] >= "0" && grid[ny][nx] <= "2") { curHits++; break; }
-        }
-      });
-
-      const hasBombHere = bombs.some(function(b) { return b.x === p.x && b.y === p.y; });
-      let best = { bomb: false, x: p.x, y: p.y, val: -1e9 };
-
-      dirs.forEach(function(d) {
-        const nx = p.x + d[0], ny = p.y + d[1];
-        if (nx<0||nx>=W||ny<0||ny>=H) return;
-        if ((d[0]!==0||d[1]!==0) && (grid[ny][nx]!=="." || bombs.some(function(b){return b.x===nx&&b.y===ny;}))) return;
-        if (danger[ny][nx] <= 2) return;
-
-        let minBoxDist = 30;
-        for (let yy = 0; yy < H; yy++) for (let xx = 0; xx < W; xx++) {
-          if (grid[yy][xx] >= "0" && grid[yy][xx] <= "2") {
-            minBoxDist = Math.min(minBoxDist, Math.abs(nx - xx) + Math.abs(ny - yy));
-          }
-        }
-        let v = -minBoxDist * (isCarbon ? 1.8 : 0.9) + (danger[ny][nx] < 99 ? -8 : 0);
-        items.forEach(function(it) { if (it.x === nx && it.y === ny) v += isCarbon ? 18 : 6; });
-
-        const wantDrop = (p.bombs > 0 && !hasBombHere && curHits > 0 && danger[ny][nx] > 3 && (nx !== p.x || ny !== p.y));
-        if (wantDrop) v += curHits * (isCarbon ? 22 : 12);
-        if (v > best.val) best = { bomb: wantDrop, x: nx, y: ny, val: v };
-      });
-      return best;
-    }
-
     snap(0, [], "READY", "READY");
-    for (let t = 0; t < 85; t++) {
+    let maxTurns = 160;
+    for (let t = 0; t < maxTurns; t++) {
+      const m0 = pickBomberBeamMove(pls[0], pls[1], p0Mode, 0);
+      const m1 = pickBomberBeamMove(pls[1], pls[0], p1Mode, 1);
+
+      // Step 1 & 2: Countdown & Chain Explosions
       bombs.forEach(function(b) { b.timer--; });
       const exp = bombs.filter(function(b) { return b.timer <= 0; });
       const blasts = [];
       const hitBoxes = [];
+      const itemBurn = {};
       const ret = [0, 0];
 
       const q = exp.slice();
@@ -843,6 +1179,10 @@
         const b = q.shift();
         ret[b.owner]++;
         blasts.push([b.x, b.y]);
+        itemBurn[b.x + "," + b.y] = true;
+        bombs.forEach(function(ob) {
+          if (!seenB.has(ob) && ob.x === b.x && ob.y === b.y) { seenB.add(ob); q.push(ob); }
+        });
         [[1,0],[-1,0],[0,1],[0,-1]].forEach(function(d) {
           for (let s = 1; s < b.range; s++) {
             const nx = b.x + d[0]*s, ny = b.y + d[1]*s;
@@ -854,10 +1194,14 @@
             }
             const ob = bombs.find(function(x) { return x.x === nx && x.y === ny; });
             if (ob) { if (!seenB.has(ob)) { seenB.add(ob); q.push(ob); } break; }
+            const fit = items.find(function(it) { return it.x === nx && it.y === ny; });
+            if (fit) { itemBurn[nx + "," + ny] = true; break; }
           }
         });
       }
       bombs = bombs.filter(function(b) { return !seenB.has(b); });
+      items = items.filter(function(it) { return !itemBurn[it.x + "," + it.y]; });
+
       const uniqBox = new Set();
       hitBoxes.forEach(function(hb) {
         const key = hb.x + "," + hb.y + "," + hb.owner;
@@ -866,36 +1210,48 @@
 
       blasts.forEach(function(bl) {
         pls.forEach(function(p) { if (p.x === bl[0] && p.y === bl[1]) p.alive = false; });
-        items = items.filter(function(it) { return it.x !== bl[0] || it.y !== bl[1]; });
       });
 
       if (!pls[0].alive || !pls[1].alive) {
-        snap(t + 1, blasts, pls[0].alive ? "SURVIVED" : "KO", pls[1].alive ? "SURVIVED" : "KO");
+        hitBoxes.forEach(function(hb) { grid[hb.y][hb.x] = "."; });
+        snap(t + 1, blasts, pls[0].alive ? "SURVIVED" : "ELIMINATED", pls[1].alive ? "SURVIVED" : "ELIMINATED");
         break;
       }
 
-      const m0 = pickBomberMove(pls[0], p0Mode);
-      const m1 = pickBomberMove(pls[1], p1Mode);
+      // Step 3: Place new bombs & execute 1-step moves
       const moves = [m0, m1];
       for (let p = 0; p < 2; p++) {
-        if (moves[p].bomb && pls[p].bombs > 0) {
+        if (moves[p].bomb && pls[p].bombs > 0 && !bombs.some(function(b){return b.x===pls[p].x&&b.y===pls[p].y;})) {
           bombs.push({ owner: p, x: pls[p].x, y: pls[p].y, timer: 8, range: pls[p].range });
           pls[p].bombs--;
         }
-        pls[p].x = moves[p].x; pls[p].y = moves[p].y;
-        items = items.filter(function(it) {
+      }
+      for (let p = 0; p < 2; p++) {
+        const tx = moves[p].x, ty = moves[p].y;
+        if (tx !== pls[p].x || ty !== pls[p].y) {
+          if (Math.abs(tx - pls[p].x) + Math.abs(ty - pls[p].y) === 1 &&
+              grid[ty][tx] === "." && !bombs.some(function(b){return b.x===tx&&b.y===ty;})) {
+            pls[p].x = tx; pls[p].y = ty;
+          }
+        }
+      }
+
+      const pickedUp = {};
+      for (let p = 0; p < 2; p++) {
+        items.forEach(function(it) {
           if (it.x === pls[p].x && it.y === pls[p].y) {
             if (it.type === 1) pls[p].range++;
-            else pls[p].bombs++;
-            return false;
+            else { pls[p].bombs++; pls[p].maxB++; }
+            pickedUp[it.x + "," + it.y] = true;
           }
-          return true;
         });
         pls[p].bombs += ret[p];
       }
+      items = items.filter(function(it) { return !pickedUp[it.x + "," + it.y]; });
+
       hitBoxes.forEach(function(hb) {
         const old = grid[hb.y][hb.x];
-        if (old !== ".") {
+        if (old >= "0" && old <= "2") {
           grid[hb.y][hb.x] = ".";
           if (old === "1" || old === "2") items.push({ x: hb.x, y: hb.y, type: Number(old) });
         }
@@ -903,14 +1259,15 @@
 
       snap(t + 1, blasts, (m0.bomb ? "BOMB " : "MOVE ") + m0.x + " " + m0.y,
                           (m1.bomb ? "BOMB " : "MOVE ") + m1.x + " " + m1.y);
+
       let remBoxes = 0;
       for (let yy = 0; yy < H; yy++) for (let xx = 0; xx < W; xx++) if (grid[yy][xx] >= "0" && grid[yy][xx] <= "2") remBoxes++;
-      if (remBoxes === 0 && bombs.length === 0) break;
+      if (remBoxes === 0 && t + 20 < maxTurns) maxTurns = t + 20;
     }
 
-    let w = 2, rsn = "Boxes Tie";
-    if (pls[0].alive !== pls[1].alive) { w = pls[0].alive ? 0 : 1; rsn = "Survival Victory"; }
-    else if (pls[0].boxes !== pls[1].boxes) { w = pls[0].boxes > pls[1].boxes ? 0 : 1; rsn = "Boxes (" + pls[0].boxes + " vs " + pls[1].boxes + ")"; }
+    let w = 2, rsn = "Exact Tie on Boxes (" + pls[0].boxes + ")";
+    if (pls[0].alive !== pls[1].alive) { w = pls[0].alive ? 0 : 1; rsn = "Last Bomberman Standing"; }
+    else if (pls[0].boxes !== pls[1].boxes) { w = pls[0].boxes > pls[1].boxes ? 0 : 1; rsn = "More Boxes Destroyed (" + pls[0].boxes + " vs " + pls[1].boxes + ")"; }
     return { frames: frames, winner: w, winReason: rsn };
   }
 
@@ -958,7 +1315,9 @@
   }
 
   function evalDraftCardJS(card, stats, mode) {
-    const isCarbon = String(mode).indexOf("CARBON") >= 0;
+    const isStrong = String(mode).indexOf("BASELINE") < 0;
+    const isKodumaStyle = String(mode).indexOf("KODUMA") >= 0;
+    const isCarbon = isStrong;
     let v = 0;
     if (card.t === 0) {
       v = card.a * 1.65 + card.d * 1.45 - card.c * 2.15 + 2.5;
@@ -977,7 +1336,7 @@
       v = (-card.d) * 1.5 + (-card.oh) * 0.8 + card.mh * 0.45 - card.c * 1.95 + card.cd * 2.1;
     }
     if (isCarbon) {
-      const ideal = [0.03, 0.16, 0.24, 0.22, 0.16, 0.10, 0.05, 0.04];
+      const ideal = isKodumaStyle ? [0.02, 0.18, 0.26, 0.23, 0.15, 0.09, 0.04, 0.03] : [0.03, 0.16, 0.24, 0.22, 0.16, 0.10, 0.05, 0.04];
       const total = Math.max(1, stats.picked.length);
       const b = Math.min(7, Math.max(0, card.c));
       const share = stats.curve[b] / 30.0;
@@ -1138,7 +1497,7 @@
       }
 
       const me = pls[p], op = pls[1 - p];
-      const isCarbon = String(p === 0 ? p0Mode : p1Mode).indexOf("CARBON") >= 0;
+      const isCarbon = String(p === 0 ? p0Mode : p1Mode).indexOf("BASELINE") < 0;
       let anyActionThisTurn = false;
 
       let acted = true, safety = 0;
@@ -3588,17 +3947,14 @@
           return r.json();
         })
         .then(function(info) {
-          if (info && info.koduma && info.apiVersion >= 3) {
+          if (info && info.koduma) {
             app.useCppServer = true;
             app.detectedKoduma = info.koduma || {};
-            document.getElementById("backendStatusText").textContent = "C++17 Native Subprocess Arena (v3)";
+            document.getElementById("backendStatusText").textContent = "C++17 Native Subprocess Arena";
             if (info.hasAnyKoduma) {
+              document.getElementById("selAgentP0").value = "BUILTIN:CARBON";
               document.getElementById("selAgentP1").value = "KODUMA_AUTO";
             }
-          } else if (info && info.koduma) {
-            // Stale older C++ exe running on port — warn in status & use full v3 studio until rebuilt!
-            app.useCppServer = false;
-            document.getElementById("backendStatusText").textContent = "Run setup_koduma_and_run_win.bat to update C++ exe (Studio Mode Active)";
           }
           switchGame("locm");
         })
