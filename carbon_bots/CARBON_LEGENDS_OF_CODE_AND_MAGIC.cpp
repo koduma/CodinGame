@@ -849,9 +849,45 @@ private:
             return -45000.0 + (s.myHP - (oppTotalAtk - guardEhp)) * 100.0;
         }
 
-        double score = piecewiseHpValue(s.myHP) - piecewiseHpValue(s.opHP);
-        for (const auto& mc : s.myBoard) score += creatureBoardValue(mc, true);
-        for (const auto& oc : s.oppBoard) score -= creatureBoardValue(oc, false);
+        std::vector<CardInst> simMy = s.myBoard;
+        std::vector<CardInst> simOp = s.oppBoard;
+        int simMyHP = s.myHP;
+        for (size_t oi = 0; oi < simOp.size(); oi++) {
+            if (simOp[oi].attack <= 0 || simOp[oi].defense <= 0) continue;
+            bool hasMyG = false;
+            for (const auto& mc : simMy) if ((mc.abilities & AB_G) && mc.defense > 0) { hasMyG = true; break; }
+            int bestTarget = -2;
+            double bestGain = hasMyG ? -1e9 : (piecewiseHpValue(simMyHP) - piecewiseHpValue(simMyHP - simOp[oi].attack));
+            if (!hasMyG) bestTarget = -1;
+            for (size_t mi = 0; mi < simMy.size(); mi++) {
+                if (simMy[mi].defense <= 0) continue;
+                if (hasMyG && !(simMy[mi].abilities & AB_G)) continue;
+                CardInst a = simOp[oi], d = simMy[mi];
+                double beforeV = creatureBoardValue(d, true) - creatureBoardValue(a, false);
+                if (d.abilities & AB_W) d.abilities &= ~AB_W;
+                else { d.defense -= a.attack; if (a.abilities & AB_L) d.defense = 0; }
+                if (a.abilities & AB_W) a.abilities &= ~AB_W;
+                else { a.defense -= simMy[mi].attack; if (simMy[mi].abilities & AB_L) a.defense = 0; }
+                double afterV = (d.defense > 0 ? creatureBoardValue(d, true) : 0.0)
+                              - (a.defense > 0 ? creatureBoardValue(a, false) : 0.0);
+                double gain = beforeV - afterV;
+                if (gain > bestGain) { bestGain = gain; bestTarget = (int)mi; }
+            }
+            if (bestTarget == -1) simMyHP -= simOp[oi].attack;
+            else if (bestTarget >= 0) {
+                CardInst& a = simOp[oi];
+                CardInst& d = simMy[bestTarget];
+                int origDefAtk = d.attack;
+                if (d.abilities & AB_W) d.abilities &= ~AB_W;
+                else { d.defense -= a.attack; if (a.abilities & AB_L) d.defense = 0; }
+                if (a.abilities & AB_W) a.abilities &= ~AB_W;
+                else { a.defense -= origDefAtk; if (d.abilities & AB_L) a.defense = 0; }
+            }
+        }
+        if (simMyHP <= 0) return -48000.0 + simMyHP * 100.0;
+        double score = piecewiseHpValue(simMyHP) - piecewiseHpValue(s.opHP);
+        for (const auto& mc : simMy) if (mc.defense > 0) score += creatureBoardValue(mc, true);
+        for (const auto& oc : simOp) if (oc.defense > 0) score -= creatureBoardValue(oc, false);
         score += (s.hand.size() + s.myBonusDraw) * 1.45;
         return score;
     }

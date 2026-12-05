@@ -630,14 +630,14 @@ private:
             double eval = -1e18;
         };
 
-        // Estimate prospective boxes our currently unexploded bombs will hit
-        auto prospectiveBlastBoxes = [&](const SimWorld& sw) -> int {
-            bool hit[H][W] = {{false}};
-            int count = 0;
+        auto prospectiveBlastValue = [&](const SimWorld& sw, int curDepth) -> double {
+            int bestTick[H][W];
+            for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) bestTick[y][x] = 999;
             for (const auto& b : sw.bombs) {
                 if (b.owner != myId) continue;
                 static constexpr int DX[4] = {1, -1, 0, 0};
                 static constexpr int DY[4] = {0, 0, 1, -1};
+                int bt = std::max(1, b.timer);
                 for (int d = 0; d < 4; d++) {
                     for (int s = 1; s < b.range; s++) {
                         int nx = b.x + DX[d] * s, ny = b.y + DY[d] * s;
@@ -645,14 +645,20 @@ private:
                         char t = sw.grid[ny][nx];
                         if (t == 'X') break;
                         if (t >= '0' && t <= '2') {
-                            if (!hit[ny][nx]) { hit[ny][nx] = true; count++; }
+                            if (bt < bestTick[ny][nx]) bestTick[ny][nx] = bt;
                             break;
                         }
                         if (sw.item[ny][nx] != 0) break;
                     }
                 }
             }
-            return count;
+            double val = 0.0;
+            for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+                if (bestTick[y][x] < 999) {
+                    val += 24.0 * std::pow(0.91, curDepth + bestTick[y][x]);
+                }
+            }
+            return val;
         };
 
         auto nearestBoxDist = [&](const SimWorld& sw) -> int {
@@ -767,11 +773,10 @@ private:
                             ? ((actBomb ? "BOMB " : "MOVE ") + std::to_string(nx) + " " + std::to_string(ny))
                             : cur.firstCmd;
                         child.cumReward = cur.cumReward + stepScore + trapBonus;
-                        int prosp = prospectiveBlastBoxes(child.w);
+                        double prospVal = prospectiveBlastValue(child.w, depth + 1);
                         int boxDist = nearestBoxDist(child.w);
-                        child.eval = child.cumReward + prosp * 11.5 * disc - boxDist * 0.45;
+                        child.eval = child.cumReward + prospVal - boxDist * 0.45;
 
-                        if (child.eval > bestOverall.eval) bestOverall = child;
                         candidates.push_back(std::move(child));
                     }
                 }
@@ -794,6 +799,7 @@ private:
                 }
             }
             beam = std::move(nextBeam);
+            if (!beam.empty()) bestOverall = beam.front();
         }
 
         if (bestOverall.firstCmd.empty()) {
