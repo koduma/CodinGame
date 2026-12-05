@@ -1,3 +1,4 @@
+<img width="1919" height="904" alt="Screenshot 2026-12-05 16 24 38" src="https://github.com/user-attachments/assets/dcc40ff8-45cb-479f-b895-3d4454bd3bf0" />
 # CodinGame Carbon Arena Suite (v4 — Authentic Viewers & Verified Subprocess Protocol)
 
 4タイトル統合ローカルレフェリー + `koduma/CodinGame` C++ Legend Bot 対戦サーバー + 本家 CodinGame 準拠リプレイビューアです。
